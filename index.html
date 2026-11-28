@@ -1621,6 +1621,51 @@ function applyBsmx(rows){
 }
 
 
+
+/* ---------- a way back ---------- */
+/* Anything that can rewrite the library takes a snapshot first. Three are kept, so a
+   restore that goes wrong costs one tap rather than an evening. */
+const UNDO_KEY=LS+"undo";
+function undoStack(){ try{ return JSON.parse(localStorage.getItem(UNDO_KEY)||"[]")||[]; }catch(e){ return []; } }
+function pushUndo(label){
+  const snap={at:Date.now(),label:label,tombs:JSON.parse(JSON.stringify(S.tombs||{})),data:{}};
+  SYNC_KEYS.forEach(k=>snap.data[k]=JSON.parse(JSON.stringify(S[k]||[])));
+  const st=undoStack(); st.unshift(snap);
+  while(st.length>3) st.pop();
+  try{ localStorage.setItem(UNDO_KEY,JSON.stringify(st)); }catch(e){
+    /* a full store is not a reason to block the operation */
+    try{ localStorage.setItem(UNDO_KEY,JSON.stringify([snap])); }catch(e2){}
+  }
+}
+function undoLast(){
+  const st=undoStack(); const snap=st.shift();
+  if(!snap) return false;
+  const now=Date.now();
+  /* Keep the tombstones that are already here. Adopting the snapshot's set wholesale
+     would erase a deletion made since, without bringing the record back — the other
+     device would then push its copy in again. */
+  S.tombs=S.tombs||{};
+  Object.keys(snap.tombs||{}).forEach(k=>{
+    S.tombs[k]=S.tombs[k]||{};
+    Object.keys(snap.tombs[k]||{}).forEach(id=>{
+      S.tombs[k][id]=Math.max(S.tombs[k][id]||0, snap.tombs[k][id]); });
+  });
+  SYNC_KEYS.forEach(k=>{
+    /* whatever is here now and is not in the snapshot was added by the thing we are
+       undoing, so it has to be marked deleted or sync will bring it straight back */
+    S.tombs[k]=S.tombs[k]||{};
+    const keep={}; (snap.data[k]||[]).forEach(r=>{ if(r&&r.id) keep[r.id]=1; });
+    (S[k]||[]).forEach(r=>{ if(r&&r.id&&!keep[r.id]) S.tombs[k][r.id]=now; });
+    S[k]=(snap.data[k]||[]).map(r=>{ const c=JSON.parse(JSON.stringify(r)); c._u=now;
+      if(c.id) delete S.tombs[k][c.id]; return c; });
+  });
+  try{ localStorage.setItem(UNDO_KEY,JSON.stringify(st)); }catch(e){}
+  S.openRecipe=null; S.openBatch=null;
+  rebase(); SYNC_KEYS.forEach(k=>save(k));
+  if(ADAPTER&&ADAPTER.signedIn()) doSync("undo");
+  return snap;
+}
+
 /* ---------- taking a batch out of stock ---------- */
 /* What the recipe calls for comes off the shelf once, and goes back if you undo it.
    Weights convert; a packet of yeast only matches a packet. */
@@ -2163,7 +2208,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.13.1";
+const APP_VERSION="3.14.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -2181,13 +2226,22 @@ const idArr=a=>Array.isArray(a)&&a.every(x=>isObj(x)&&x.id!=null);
 /* BASE is the copy as it stood at the last successful sync: the common ancestor.
    Keeping it is what lets a merge tell "I changed this" apart from "they did". */
 let BASE={};
-function loadBase(){ try{ BASE=JSON.parse(localStorage.getItem(LS+"base")||"{}")||{}; }catch(e){ BASE={}; } }
+/* What was here at the last save, which is not the same as the last sync. A record
+   added by a restore and deleted before the next sync is still a deletion, and without
+   this it left no tombstone and came back the moment the other device synced. */
+let SEEN={};
+function reseen(){
+  SEEN={};
+  SYNC_KEYS.forEach(k=>{ const m={}; (S[k]||[]).forEach(r=>{ if(r&&r.id) m[r.id]=stable(r); }); SEEN[k]=m; });
+}
+function loadBase(){ try{ BASE=JSON.parse(localStorage.getItem(LS+"base")||"{}")||{}; }catch(e){ BASE={}; } reseen(); }
 function rebase(){
   BASE={};
   SYNC_KEYS.forEach(k=>{ const m={};
     (S[k]||[]).forEach(r=>{ if(r&&r.id) m[r.id]=JSON.parse(JSON.stringify(r)); });
     BASE[k]=m; });
   try{ localStorage.setItem(LS+"base",JSON.stringify(BASE)); }catch(e){}
+  reseen();
 }
 const reshadow=rebase;
 
@@ -2234,17 +2288,25 @@ function merge3(b,l,r,lNew){
 function stamp(k){
   if(SYNC_KEYS.indexOf(k)<0) return;
   const arr=S[k]||[], now=Date.now(), base=BASE[k]||{}, seen={};
+  const prior=SEEN[k]||{};
   arr.forEach(r=>{
     if(!r||typeof r!=="object") return;
     if(!r.id) r.id=uid();
-    seen[r.id]=1;
+    const h=stable(r);
+    seen[r.id]=h;
+    /* Only a real change to the content moves the clock. A record that arrived from
+       the other device unchanged keeps the time it already had, or a save here would
+       make it look newer than a deletion made there. */
     const b=base[r.id];
-    if(!b||stable(b)!==stable(r)) r._u=now;
-    else if(!r._u) r._u=b._u||now;
+    const known = (prior[r.id]!==undefined) ? prior[r.id] : (b!==undefined ? stable(b) : undefined);
+    if(known===undefined||known!==h) r._u=now;
+    else if(!r._u) r._u=(b&&b._u)||now;
   });
   S.tombs=S.tombs||{}; S.tombs[k]=S.tombs[k]||{};
+  Object.keys(prior).forEach(id=>{ if(!seen[id]) S.tombs[k][id]=now; });
   Object.keys(base).forEach(id=>{ if(!seen[id]) S.tombs[k][id]=now; });
   Object.keys(seen).forEach(id=>{ if(S.tombs[k][id]) delete S.tombs[k][id]; });
+  SEEN[k]=seen;
 }
 
 function mergeList(key,local,remote,tombs){
@@ -2460,6 +2522,19 @@ function overlay(base,add){
 function restoreDoc(doc){
   if(!doc||!doc.data) throw new Error("that file is not a Wort backup");
   alignIds(doc);
+  /* A restore asserts that these records exist. Lift any tombstone standing over one,
+     and stamp it as of now, or a record deleted a moment ago would be filtered straight
+     back out — which is exactly what replacing with the same file used to do. */
+  const now=Date.now();
+  S.tombs=S.tombs||{};
+  SYNC_KEYS.forEach(k=>{
+    S.tombs[k]=S.tombs[k]||{};
+    (doc.data[k]||[]).forEach(r=>{
+      if(!r||!r.id) return;
+      delete S.tombs[k][r.id];
+      r._u=now;
+    });
+  });
   SYNC_KEYS.forEach(k=>{
     const mine={}; (S[k]||[]).forEach(r=>mine[r.id]=r);
     doc.data[k]=(doc.data[k]||[]).map(r=>mine[r.id]?overlay(mine[r.id],r):r);
@@ -2492,6 +2567,14 @@ function syncView(){
           <input id="tenbox" value="${esc((S.sync&&S.sync.tenant)||"common")}" placeholder="common"></label>
         <button class="btn btn-primary" data-act="sync-in">Connect OneDrive</button>`}
       <div class="small muted" id="sync-state" style="margin-top:12px"></div>
+      ${(function(){ const st=undoStack(); if(!st.length) return "";
+        const s0=st[0], when=new Date(s0.at).toLocaleString();
+        const n=SYNC_KEYS.reduce((a,k)=>a+((s0.data[k]||[]).length),0);
+        return `<h3 class="subhead">Undo</h3>
+          <div class="inline"><span class="small muted" style="flex:1 1 220px">Before ${esc(s0.label)} on ${esc(when)}:
+            ${n} records. ${st.length} snapshot${st.length===1?"":"s"} kept.</span>
+            <button class="btn fix" data-act="undo-last">Put it back</button></div>`;
+      })()}
       <h3 class="subhead">Move a library between copies</h3>
       <div class="inline"><button class="btn fix" data-act="bk-save">Download a backup</button>
         <button class="btn fix" data-act="bk-load">Restore from a backup</button></div>
@@ -2799,6 +2882,7 @@ dlgEl.addEventListener("click",e=>{
     const doc=PENDING_BACKUP; PENDING_BACKUP=null; dlgEl.close();
     if(!doc) return;
     try{
+      pushUndo(a==="rs-replace"?"replace from a backup":"merge a backup");
       if(a==="rs-replace"){
         /* Replacing is a deletion of everything that was here, and a deletion has to
            leave a mark or the other device will treat its copies as records this one
@@ -2841,6 +2925,7 @@ filein.addEventListener("change",async()=>{
   const f=filein.files&&filein.files[0]; if(!f) return;
   try{
     if(S.importTo==="bsmx"){
+      pushUndo("import session data");
       const res=applyBsmx(parseBsmx(await f.text()));
       flash(`${res.filled} figure${res.filled===1?"":"s"} added to ${res.touched} batch${res.touched===1?"":"es"}`+
         (res.unmatched.length?`, ${res.unmatched.length} unmatched`:"")+".");
@@ -2868,6 +2953,7 @@ filein.addEventListener("change",async()=>{
     }
     const list=importBeerXML(await f.text());
     const n=list.length, skipped=SKIPPED;
+    pushUndo("import BeerXML");
     if(S.importTo==="batches"){
       list.forEach(r=>{ r.locked=false; const c=calc(r); const L=r._log||{}; delete r._log;
         S.batches.push(batchFromImport(r,c,L)); });
@@ -2945,7 +3031,7 @@ function appClick(e){
     const e=S.recipes.filter(isEmptyRecipe);
     if(!e.length) return;
     confirmBox("Remove empty recipes",e.length+" recipe"+(e.length===1?"":"s")+" with no ingredients and no notes will be removed. Batches are untouched.","Remove",
-      ()=>{ const ids=e.map(x=>x.id);
+      ()=>{ pushUndo("remove empty recipes"); const ids=e.map(x=>x.id);
         S.recipes=S.recipes.filter(x=>ids.indexOf(x.id)<0);
         save("recipes"); flash("Removed "+ids.length+"."); render(); });
   }
@@ -3038,6 +3124,14 @@ function appClick(e){
   else if(a==="bk-save"){ SYNC_KEYS.forEach(stamp);
     saveFile("wort-backup-"+new Date().toISOString().slice(0,10)+".json",
       JSON.stringify(backupDoc(),null,1),"application/json"); flash("Backup written."); }
+  else if(a==="undo-last"){
+    const st=undoStack(); if(!st.length){ flash("Nothing to undo."); return; }
+    confirmBox("Undo","Put the library back as it stood before "+st[0].label+
+      " on "+new Date(st[0].at).toLocaleString()+". Anything done since is discarded.","Put it back",
+      ()=>{ const s0=undoLast();
+        flash(s0?"Restored the snapshot from "+new Date(s0.at).toLocaleTimeString():"Nothing to undo.");
+        nav(); });
+  }
   else if(a==="bk-load"){ S.importTo="backup"; filein.click(); }
   else if(a==="sync-now"){ doSync("manual"); }
   else if(a==="stock-all"&&r){
@@ -3071,7 +3165,7 @@ function appClick(e){
     const extra=groups.reduce((a,g)=>a+g.length-1,0);
     confirmBox("Merge duplicates",extra+" duplicate batch"+(extra===1?"":"es")+
       " will be removed, keeping the fullest record of each. Anything only the other copy had is copied onto the keeper first.","Merge",
-      ()=>{ const drop=[];
+      ()=>{ pushUndo("merge duplicates"); const drop=[];
         groups.forEach(g=>{
           g.sort((a,b)=>recordWeight(b)-recordWeight(a));
           const keep=g[0];
