@@ -192,6 +192,23 @@ input[type="range"].balrange{width:100%; margin:8px 0 0; height:26px; accent-col
 .itbl tr.grp td{border-top:1px solid var(--line-strong); background:var(--surface-2); padding:8px 6px;
   display:flex; gap:10px; align-items:center}
 .itbl tr.grp td::before{content:none}
+.itbl.bill td{display:block; width:auto !important; padding:0}
+.itbl.bill tr.row td{border-top:1px solid var(--line)}
+.billhead{display:flex; gap:6px; align-items:center}
+.billtoggle{flex:1; min-width:0; display:flex; gap:9px; align-items:baseline; background:none;
+  border:0; color:var(--ink); font:inherit; text-align:left; padding:10px 2px; cursor:pointer}
+.billtoggle:hover .billtitle{color:var(--accent)}
+.billarrow{flex:0 0 10px; color:var(--muted); font-size:13px}
+.billtitle{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.billmeta{flex:1 1 auto; text-align:right; font-size:12.5px; color:var(--muted); white-space:nowrap}
+.billmore{padding:2px 2px 14px; border-top:1px dashed var(--line)}
+.billtoggle{flex-wrap:nowrap}
+.billmeta{flex:0 0 auto}
+.picklist{max-height:52vh; overflow:auto; margin-top:10px}
+.pickrow{display:block; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--line);
+  color:var(--ink); padding:9px 4px; cursor:pointer; font:inherit}
+.pickrow:hover{background:var(--surface-2)}
+.pickrow small{display:block; color:var(--muted); font-size:12px}
 .secbar{display:flex; gap:3px; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none}
 .secbar::-webkit-scrollbar{display:none}
 .secbar .tab{white-space:nowrap}
@@ -270,10 +287,13 @@ const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;"
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const isMetric=()=>S.settings.units==="metric";
 const wLbl=()=>isMetric()?"kg":"lb", hLbl=()=>isMetric()?"g":"oz", vLbl=()=>isMetric()?"L":"gal", tLbl=()=>isMetric()?"°C":"°F";
-const wOut=lb=>rnd(isMetric()?lb*U.lbKg:lb,3), wIn=v=>isMetric()?v/U.lbKg:v;
+/* Two decimal places everywhere. A specific gravity is the one exception: 1.05 and
+   1.052 are different beers, so gravities keep their third place. */
+const wOut=lb=>rnd(isMetric()?lb*U.lbKg:lb,2), wIn=v=>isMetric()?v/U.lbKg:v;
 const hOut=oz=>rnd(isMetric()?oz*U.ozG:oz,2), hIn=v=>isMetric()?v/U.ozG:v;
 const vOut=g=>rnd(isMetric()?g*U.galL:g,2), vIn=v=>isMetric()?v/U.galL:v;
 const tOut=f=>rnd(isMetric()?F2C(f):f,1), tIn=v=>isMetric()?C2F(v):v;
+const n2=v=>rnd(num(v),2);   /* any loose number on its way to the screen */
 const thickOut=q=>rnd(isMetric()?q*U.qtL/U.lbKg:q,2), thickIn=v=>isMetric()?v*U.lbKg/U.qtL:v;
 const bare=n=>String(n||"").replace(/^\s*\d+[A-Z]?\.\s*/,"").trim().toLowerCase();
 const styleOf=n=>{ if(!n) return null;
@@ -821,11 +841,12 @@ function render_(){
   else if(S.tab==="profiles") app.innerHTML=profilesView();
   else if(S.tab==="sync"){ app.innerHTML=syncView(); paintSyncLine(); }
   else app.innerHTML=toolsView();
-  if(S.tab==="recipes"&&S.openRecipe) refreshStats();
-  if(S.tab==="batches"&&S.openBatch){ refreshStats(); drawFermChart(); paintSession(); }
+  if(S.tab==="recipes"&&S.openRecipe){ beginEdit(); refreshStats(); }
+  if(S.tab==="batches"&&S.openBatch){ beginEdit(); refreshStats(); drawFermChart(); paintSession(); }
   if(S.tab==="tools") runAllTools();
   paintSync();
   paintNavNow();
+  paintDirty();
 }
 /* Moving between screens returns to the top, but eases rather than jumps, so it is
    clear the page moved rather than being replaced under you. */
@@ -1144,6 +1165,7 @@ function recipeEditor(){
   return `<div class="editor"><div>
     <div class="panel"><div class="panel-head">
       <button class="btn btn-quiet" data-act="read-mode">‹ Overview</button><span style="margin-left:auto"></span>
+      <button class="btn btn-sm btn-primary" id="savebtn" data-act="save-edit" hidden>Save</button>
       <button class="btn btn-sm" data-act="export-one">Export</button>
       <button class="btn btn-sm" data-act="dup">Duplicate</button>
       <button class="btn btn-sm" data-act="lock">${L?"Unlock to edit":"Lock"}</button>
@@ -1304,8 +1326,12 @@ function refreshStats(){
         Watch the bitterness ratio below, which holds the relationship the beer is actually balanced on.</div>`:""}`;
   const totLb=(r.fermentables||[]).reduce((a,f)=>a+num(f.lb),0);
   const gb=document.getElementById("grainbill"); if(gb) gb.textContent=`${wOut(totLb)} ${wLbl()} total`;
-  (r.fermentables||[]).forEach(f=>{ const cell=document.querySelector(`[data-pct="${f.id}"]`);
-    if(cell) cell.textContent=totLb>0?Math.round(num(f.lb)/totLb*100):0; });
+  (r.fermentables||[]).forEach(f=>{
+    const pct=totLb>0?Math.round(num(f.lb)/totLb*100):0;
+    const cell=document.querySelector(`[data-pct="${f.id}"]`);
+    if(cell) cell.textContent=pct;
+  });
+  paintBillMeta(r);
   (r.hops||[]).forEach(h=>{ const cell=document.querySelector(`[data-ibu="${h.id}"]`);
     if(cell) cell.textContent=(c.hopIbu[h.id]||0).toFixed(1); });
   /* Per-step water, the tank plan and the stock check all live outside #stats. */
@@ -1550,8 +1576,12 @@ function patchStats(){
     const n=document.querySelector('[data-p="h:'+h.id+':oz"]'); if(n) n.value=hOut(h.oz); });
   const totLb=(r.fermentables||[]).reduce((a,f)=>a+num(f.lb),0);
   const gb=document.getElementById("grainbill"); if(gb) gb.textContent=wOut(totLb)+" "+wLbl()+" total";
-  (r.fermentables||[]).forEach(f=>{ const cell=document.querySelector('[data-pct="'+f.id+'"]');
-    if(cell) cell.textContent=totLb>0?Math.round(num(f.lb)/totLb*100):0; });
+  (r.fermentables||[]).forEach(f=>{
+    const pct=totLb>0?Math.round(num(f.lb)/totLb*100):0;
+    const cell=document.querySelector('[data-pct="'+f.id+'"]');
+    if(cell) cell.textContent=pct;
+  });
+  paintBillMeta(r);
   (r.hops||[]).forEach(h=>{ const cell=document.querySelector('[data-ibu="'+h.id+'"]');
     if(cell) cell.textContent=(c.hopIbu[h.id]||0).toFixed(1); });
 }
@@ -1621,6 +1651,109 @@ function applyBsmx(rows){
 }
 
 
+
+
+
+/* ---------- unsaved changes ---------- */
+/* Edits still land immediately, so nothing is lost to a closed tab. What the Save and
+   Discard buttons decide is whether the state you arrived with is the one you keep:
+   discarding puts that copy back. */
+let EDIT_SNAP=null;
+function beginEdit(){
+  const k=activeKey();
+  const id=k==="batches"?S.openBatch:S.openRecipe;
+  if(!id){ EDIT_SNAP=null; return; }
+  if(EDIT_SNAP&&EDIT_SNAP.key===k&&EDIT_SNAP.id===id) return;
+  const rec=(S[k]||[]).find(x=>x.id===id);
+  EDIT_SNAP=rec?{key:k,id:id,json:JSON.stringify(rec),dirty:false}:null;
+}
+function markDirty(){
+  if(!EDIT_SNAP) return;
+  const rec=(S[EDIT_SNAP.key]||[]).find(x=>x.id===EDIT_SNAP.id);
+  if(!rec) return;
+  const now=stable(rec)!==stable(JSON.parse(EDIT_SNAP.json));
+  if(now!==EDIT_SNAP.dirty){ EDIT_SNAP.dirty=now; paintDirty(); }
+}
+const isDirty=()=>!!(EDIT_SNAP&&EDIT_SNAP.dirty);
+function paintDirty(){
+  const b=document.getElementById("savebtn");
+  if(b){ b.hidden=!isDirty(); }
+  const m=document.getElementById("dirtymark");
+  if(m) m.hidden=!isDirty();
+}
+function saveEdit(){
+  if(!EDIT_SNAP) return;
+  const rec=(S[EDIT_SNAP.key]||[]).find(x=>x.id===EDIT_SNAP.id);
+  EDIT_SNAP.json=rec?JSON.stringify(rec):EDIT_SNAP.json;
+  EDIT_SNAP.dirty=false;
+  save(EDIT_SNAP.key);
+  paintDirty();
+}
+function discardEdit(){
+  if(!EDIT_SNAP) return;
+  const k=EDIT_SNAP.key, id=EDIT_SNAP.id;
+  const i=(S[k]||[]).findIndex(x=>x.id===id);
+  if(i>-1) S[k][i]=JSON.parse(EDIT_SNAP.json);
+  EDIT_SNAP.dirty=false;
+  save(k); paintDirty();
+}
+/* Leaving with changes in hand asks first. */
+function leaveEdit(go){
+  if(!isDirty()){ EDIT_SNAP=null; go(); return; }
+  confirmBox("Keep your changes?","You have edited this since you opened it.","Save",
+    ()=>{ saveEdit(); EDIT_SNAP=null; go(); },
+    {alt:"Discard", onAlt:()=>{ discardEdit(); EDIT_SNAP=null; go(); }});
+}
+
+/* ---------- choosing from the library ---------- */
+/* A datalist renders an arrow on Android that opens nothing, so the list is a real
+   dialog: searchable, scrollable, and it fills in the figures on the way out. */
+let PICK_AT=null;
+const PICK_LIB={f:()=>FERM_LIB,h:()=>HOP_LIB,y:()=>YEAST_LIB,x:()=>MISC_LIB};
+const PICK_TITLE={f:"Fermentables",h:"Hops",y:"Yeast",x:"Miscellaneous"};
+function pickSub(kind,row){
+  if(kind==="f") return `${row[1]} PPG \u00b7 ${row[2]} \u00b0L \u00b7 ${row[3]}${row[4]?" \u00b7 DP "+row[4]:""}`;
+  if(kind==="h") return `${row[1]}% alpha${row[3]?" \u00b7 "+String(row[3]).slice(0,70):""}`;
+  if(kind==="y") return `${row[2]||""} \u00b7 ${row[1]}% attenuation${row[4]?" \u00b7 "+row[4]+"\u2013"+row[5]+" \u00b0F":""}`.replace(/^ \u00b7 /,"");
+  return `${row[5]} \u00b7 ${row[3]}${row[4]?" \u00b7 "+row[4]+" min":""}`;
+}
+function drawPicker(q){
+  const {kind}=PICK_AT;
+  const lib=PICK_LIB[kind]();
+  const n=normName(q||"");
+  const hits=lib.filter(x=>!n||normName(x[0]).indexOf(n)>-1).slice(0,120);
+  document.getElementById("dlg-body").innerHTML=
+    `<h2>${PICK_TITLE[kind]}</h2>
+     <input id="pickq" type="search" placeholder="Search ${lib.length}" value="${esc(q||"")}" style="margin-top:10px">
+     <div class="picklist">${hits.length?hits.map((x,i)=>
+       `<button class="pickrow" type="button" data-picked="${i}">${esc(x[0])}<small>${esc(pickSub(kind,x))}</small></button>`).join("")
+       :`<p class="muted small" style="padding:12px 2px">Nothing matching. Type the name into the row instead.</p>`}</div>
+     <div class="inline" style="margin-top:12px"><button class="btn fix" data-act="pick-cancel" style="min-height:44px;padding:0 16px">Close</button></div>`;
+  PICK_AT.hits=hits;
+}
+function openPicker(kind,id){
+  PICK_AT={kind,id,hits:[]};
+  const cur=(()=>{ const r=activeRecipe(); if(!r) return "";
+    const list=kind==="f"?r.fermentables:kind==="h"?r.hops:kind==="y"?r.yeasts:r.miscs;
+    const row=(list||[]).find(z=>z.id===id); return row?row.name:""; })();
+  drawPicker(cur);
+  const dlg=document.getElementById("dlg"); if(!dlg.open) dlg.showModal();
+  const q=document.getElementById("pickq"); if(q){ q.focus(); q.select&&q.select(); }
+}
+function applyPick(i){
+  const r=activeRecipe(); if(!r||!PICK_AT) return;
+  const row=PICK_AT.hits[i]; if(!row) return;
+  const {kind,id}=PICK_AT;
+  if(kind==="f"){ const f=(r.fermentables||[]).find(z=>z.id===id); if(f){
+    f.name=row[0]; f.ppg=row[1]; f.lovibond=row[2]; f.kind=row[3]; f.dp=row[4]||0; } }
+  else if(kind==="h"){ const h=(r.hops||[]).find(z=>z.id===id); if(h){ h.name=row[0]; h.aa=row[1]; } }
+  else if(kind==="y"){ const y=(r.yeasts||[]).find(z=>z.id===id); if(y){ y.name=row[0]; y.atten=row[1]; } }
+  else { const x=(r.miscs||[]).find(z=>z.id===id); if(x){
+    x.name=row[0]; x.amount=row[1]; x.unit=row[2]; x.use=row[3]; x.time=row[4]; x.cat=row[5]; } }
+  save(activeKey()); PICK_AT=null;
+  document.getElementById("dlg").close();
+  navKeep();
+}
 
 /* ---------- a way back ---------- */
 /* Anything that can rewrite the library takes a snapshot first. Three are kept, so a
@@ -1762,49 +1895,111 @@ const BATCH_SECS=[["batch","Batch"],["mash","Mash"],["session","Brew session"],[
 /* Fermentables, hops and misc read as one list on the batch screen: same shape, one
    place to look, in the order they go in. Each cell keeps its own label so the mixed
    row types stay legible at any width. */
+/* Collapsed, a row is a sentence: what it is, and how much. Nothing is a field until
+   you open it, which keeps the list short and stops a stray touch changing a weight. */
+function paintBillMeta(r){
+  if(!document.getElementById("tbl-bill")) return;
+  const c=calc(r), ctx={totLb:(r.fermentables||[]).reduce((a,f)=>a+num(f.lb),0),hopIbu:c.hopIbu};
+  [["f",r.fermentables],["h",r.hops],["x",r.miscs],["y",r.yeasts]].forEach(([kind,list])=>{
+    (list||[]).forEach(x=>{
+      const el=document.querySelector(`[data-billmeta="${kind}:${x.id}"]`);
+      if(el) el.innerHTML=billMeta(kind,x,ctx);
+      const t=el&&el.parentElement&&el.parentElement.querySelector(".billtitle");
+      if(t) t.textContent=x.name||"\u2014";
+    });
+  });
+}
+function rowOpen(id){ return !!(S.openRow||{})[id]; }
+/* As few words as the line can carry: a quantity, when it goes in, and what it does. */
+const HOP_WHEN={"Dry hop":"dry","Whirlpool":"WP","First wort":"FWH"};
+const MISC_WHEN={Mash:"mash",Sparge:"sparge",Boil:"boil",Whirlpool:"WP",
+  Primary:"1\u00b0",Secondary:"2\u00b0",Bottling:"bottling"};
+function billMeta(kind,x,ctx){
+  if(kind==="f"){
+    const pct=ctx&&ctx.totLb>0?Math.round(num(x.lb)/ctx.totLb*100):0;
+    return `${wOut(x.lb)} ${wLbl()} \u00b7 ${pct}%`;
+  }
+  if(kind==="h"){
+    const when=HOP_WHEN[x.use]||(n2(x.min)+"m");
+    const ibu=ctx&&ctx.hopIbu&&ctx.hopIbu[x.id]>0.05?" \u00b7 "+Math.round(ctx.hopIbu[x.id])+" IBU":"";
+    return `${hOut(x.oz)} ${hLbl()} \u00b7 ${when}${x.use==="Whirlpool"?" "+n2(x.min)+"m":""}${ibu}`;
+  }
+  if(kind==="x") return `${n2(x.amount)} ${esc(x.unit)} \u00b7 ${MISC_WHEN[x.use]||esc(x.use)}${
+    x.use==="Boil"||x.use==="Whirlpool"?" "+n2(x.time)+"m":""}`;
+  return `${rnd(x.atten,0)}% att`;
+}
+function billRow(kind,x,ctx,detail,rmAttr){
+  const open=rowOpen(x.id);
+  return `<tr class="row bill"><td colspan="2">
+    <button class="billtoggle" type="button" data-rowx="${x.id}" aria-expanded="${open}">
+      <span class="billarrow">${open?"\u2228":"\u203a"}</span>
+      <span class="billtitle">${esc(x.name||"\u2014")}</span>
+      <span class="billmeta" data-billmeta="${kind}:${x.id}">${billMeta(kind,x,ctx)}</span>
+    </button>
+    ${open?`<div class="billmore cols">${detail}
+      <div class="fld" style="grid-column:1/-1">
+        <button class="btn btn-sm" ${rmAttr}>Remove this ingredient</button></div></div>`:""}
+  </td></tr>`;
+}
+function pickBtn(kind,id){
+  return `<button class="btn btn-sm" data-pick="${kind}:${id}" style="align-self:end;min-height:38px">Library</button>`;
+}
 function billTable(r){
   const c=calc(r);
   const totLb=(r.fermentables||[]).reduce((a,f)=>a+num(f.lb),0);
-  const grp=(label,sub,act)=>`<tr class="grp"><td colspan="7">
+  const ctx={totLb,hopIbu:c.hopIbu};
+  const grp=(label,sub,act)=>`<tr class="grp"><td colspan="2">
       <span style="flex:1;min-width:0"><b>${label}</b>${sub?`<span class="muted small" style="margin-left:8px">${sub}</span>`:""}</span>
-      <button class="btn btn-sm" data-act="${act}">Add</button></td></tr>`;
-  const none=t=>`<tr class="row"><td colspan="7" class="muted small">${t}</td></tr>`;
-  const ferm=(r.fermentables||[]).map(f=>`<tr class="row">
-      <td data-l="Fermentable"><input list="dl-ferm" data-p="f:${f.id}:name" value="${esc(f.name)}"></td>
-      <td class="num" data-l="${wLbl()}" style="width:86px"><input type="number" step="0.01" data-p="f:${f.id}:lb" data-conv="w" value="${wOut(f.lb)}"></td>
-      <td class="num muted" data-l="%" data-pct="${f.id}" style="width:46px">${totLb>0?Math.round(num(f.lb)/totLb*100):0}</td>
-      <td class="num" data-l="PPG" style="width:62px"><input type="number" step="1" data-p="f:${f.id}:ppg" value="${rnd(f.ppg,1)}"></td>
-      <td class="num" data-l="\u00b0L" style="width:66px"><input type="number" step="0.5" data-p="f:${f.id}:lovibond" value="${rnd(f.lovibond,1)}"></td>
-      <td data-l="Type" style="width:92px"><select data-p="f:${f.id}:kind">${["grain","extract","sugar"].map(k=>
-        `<option${f.kind===k?" selected":""}>${k}</option>`).join("")}</select></td>
-      <td class="rowtools"><button class="btn btn-quiet btn-sm" data-rm="f:${f.id}">\u2715</button></td></tr>`).join("");
-  const hops=(r.hops||[]).map(h=>`<tr class="row">
-      <td data-l="Hop"><input list="dl-hop" data-p="h:${h.id}:name" value="${esc(h.name)}"></td>
-      <td class="num" data-l="${hLbl()}" style="width:86px"><input type="number" step="0.05" data-p="h:${h.id}:oz" data-conv="h" value="${hOut(h.oz)}"></td>
-      <td class="num" data-l="AA %" style="width:64px"><input type="number" step="0.1" data-p="h:${h.id}:aa" value="${rnd(h.aa,1)}"></td>
-      <td data-l="Form" style="width:86px"><select data-p="h:${h.id}:form">${HOP_FORMS.map(u=>
-        `<option${(h.form||"Pellet")===u?" selected":""}>${u}</option>`).join("")}</select></td>
-      <td data-l="Use" style="width:112px"><select data-p="h:${h.id}:use">${["Boil","First wort","Whirlpool","Dry hop"].map(u=>
-        `<option${h.use===u?" selected":""}>${u}</option>`).join("")}</select></td>
-      <td class="num" data-l="Min \u00b7 IBU" style="width:96px"><input type="number" step="1" data-p="h:${h.id}:min" value="${num(h.min)}">
-        <span class="small muted" data-ibu="${h.id}" style="display:block;text-align:right">${(c.hopIbu[h.id]||0).toFixed(1)}</span></td>
-      <td class="rowtools"><button class="btn btn-quiet btn-sm" data-rm="h:${h.id}">\u2715</button></td></tr>`).join("");
-  const misc=(r.miscs||[]).map(x=>`<tr class="row">
-      <td data-l="Item"><input list="dl-misc" data-x="${x.id}:name" value="${esc(x.name)}"></td>
-      <td class="num" data-l="Amount" style="width:86px"><input type="number" step="0.1" data-x="${x.id}:amount" value="${num(x.amount)}"></td>
-      <td data-l="Unit" style="width:72px"><select data-x="${x.id}:unit">${["g","ml","tsp","tbsp","oz","lb","ea"].map(u=>
-        `<option${x.unit===u?" selected":""}>${u}</option>`).join("")}</select></td>
-      <td data-l="Use" style="width:112px"><select data-x="${x.id}:use">${MISC_USES.map(u=>
-        `<option${x.use===u?" selected":""}>${u}</option>`).join("")}</select></td>
-      <td class="num" data-l="Time (min)" style="width:76px"><input type="number" step="1" data-x="${x.id}:time" value="${num(x.time)}"></td>
-      <td data-l="Category" style="width:104px"><input data-x="${x.id}:cat" value="${esc(x.cat||"")}"></td>
-      <td class="rowtools"><button class="btn btn-quiet btn-sm" data-rmx="${x.id}">\u2715</button></td></tr>`).join("");
+      ${act?`<button class="btn btn-sm" data-act="${act}">Add</button>`:""}</td></tr>`;
+  const none=t=>`<tr class="row"><td colspan="2" class="muted small">${t}</td></tr>`;
+  const fld=(l,inner)=>`<label class="fld"><span>${l}</span>${inner}</label>`;
+  const nameFld=(kind,id,listId,attr)=>`<label class="fld" style="grid-column:1/-1">
+      <span>Name</span><span style="display:flex;gap:8px">
+        <input ${attr} style="flex:1">${pickBtn(kind,id)}</span></label>`;
+
+  const ferm=(r.fermentables||[]).map(f=>billRow("f",f,ctx,
+    `${nameFld("f",f.id,"dl-ferm",`data-p="f:${f.id}:name" value="${esc(f.name)}"`)}
+     ${fld(`Weight (${wLbl()})`,`<input type="number" step="0.01" data-p="f:${f.id}:lb" data-conv="w" value="${wOut(f.lb)}">`)}
+     ${fld("Type",`<select data-p="f:${f.id}:kind">${["grain","extract","sugar"].map(k=>
+        `<option${f.kind===k?" selected":""}>${k}</option>`).join("")}</select>`)}
+     ${fld("PPG",`<input type="number" step="1" data-p="f:${f.id}:ppg" value="${rnd(f.ppg,1)}">`)}
+     ${fld("Colour \u00b0L",`<input type="number" step="0.5" data-p="f:${f.id}:lovibond" value="${rnd(f.lovibond,1)}">`)}`,
+    `data-rm="f:${f.id}"`)).join("");
+
+  const hops=(r.hops||[]).map(h=>billRow("h",h,ctx,
+    `${nameFld("h",h.id,"dl-hop",`data-p="h:${h.id}:name" value="${esc(h.name)}"`)}
+     ${fld(`Weight (${hLbl()})`,`<input type="number" step="0.05" data-p="h:${h.id}:oz" data-conv="h" value="${hOut(h.oz)}">`)}
+     ${fld("Use",`<select data-p="h:${h.id}:use">${["Boil","First wort","Whirlpool","Dry hop"].map(u=>
+        `<option${h.use===u?" selected":""}>${u}</option>`).join("")}</select>`)}
+     ${fld("Time (min)",`<input type="number" step="1" data-p="h:${h.id}:min" value="${num(h.min)}">`)}
+     ${fld("Alpha acid %",`<input type="number" step="0.1" data-p="h:${h.id}:aa" value="${rnd(h.aa,1)}">`)}
+     ${fld("Form",`<select data-p="h:${h.id}:form">${HOP_FORMS.map(u=>
+        `<option${(h.form||"Pellet")===u?" selected":""}>${u}</option>`).join("")}</select>`)}`,
+    `data-rm="h:${h.id}"`)).join("");
+
+  const misc=(r.miscs||[]).map(x=>billRow("x",x,ctx,
+    `${nameFld("x",x.id,"dl-misc",`data-x="${x.id}:name" value="${esc(x.name)}"`)}
+     ${fld("Amount",`<input type="number" step="0.1" data-x="${x.id}:amount" value="${num(x.amount)}">`)}
+     ${fld("Unit",`<select data-x="${x.id}:unit">${["g","ml","tsp","tbsp","oz","lb","ea"].map(u=>
+        `<option${x.unit===u?" selected":""}>${u}</option>`).join("")}</select>`)}
+     ${fld("Use",`<select data-x="${x.id}:use">${MISC_USES.map(u=>
+        `<option${x.use===u?" selected":""}>${u}</option>`).join("")}</select>`)}
+     ${fld("Time (min)",`<input type="number" step="1" data-x="${x.id}:time" value="${num(x.time)}">`)}
+     ${fld("Category",`<input data-x="${x.id}:cat" value="${esc(x.cat||"")}">`)}`,
+    `data-rmx="${x.id}"`)).join("");
+
+  const yeast=(r.yeasts||[]).map(y=>billRow("y",y,ctx,
+    `${nameFld("y",y.id,"dl-yeast",`data-p="y:${y.id}:name" value="${esc(y.name)}"`)}
+     ${fld("Attenuation %",`<input type="number" step="1" data-p="y:${y.id}:atten" value="${rnd(y.atten,0)}">`)}`,
+    `data-rm="y:${y.id}"`)).join("");
+
   return `<div class="panel"><div class="panel-head"><h2>Bill</h2>
-      <span class="small muted">in the order it goes in</span></div>
-    <div class="panel-body tablewrap" id="tbl-bill"><table class="itbl lbl"><tbody>
+      <span class="small muted">tap a line to change it</span></div>
+    <div class="panel-body" id="tbl-bill"><table class="itbl bill"><tbody>
       ${grp("Fermentables",`${wOut(totLb)} ${wLbl()}`,"add-f")}${ferm||none("Nothing in the grain bill yet.")}
       ${grp("Hops",`${hOut(c.boilOz+c.dryOz)} ${hLbl()} \u00b7 ${Math.round(c.ibu)} IBU`,"add-h")}${hops||none("No hops.")}
       ${grp("Miscellaneous","water salts, finings, spices, kit","add-x")}${misc||none("Nothing yet.")}
+      ${grp("Yeast","","add-y")}${yeast||none("No yeast.")}
     </tbody></table></div></div>`;
 }
 function equipPanel(r){
@@ -1819,8 +2014,7 @@ function equipPanel(r){
 }
 function batchRecipe(b){
   const r=b.recipe;
-  return `${billTable(r)}
-    ${recipeSection(r,"yeast")}`;
+  return `${billTable(r)}`;
 }
 function batchSection(b){
   const k=S.secB||"batch";
@@ -1874,6 +2068,7 @@ function batchEditor(){
   return `<div class="editor"><div>
     <div class="panel"><div class="panel-head"><button class="btn btn-quiet" data-act="backb">‹ All batches</button>
       <span style="margin-left:auto"></span>
+      <button class="btn btn-sm btn-primary" id="savebtn" data-act="save-edit" hidden>Save</button>
       <button class="btn btn-sm btn-primary" data-act="timer">Brew day</button>
       <button class="btn btn-sm" data-act="split">Split batch</button>
       <button class="btn btn-sm" data-act="${b.stockTaken?"stock-return":"stock-take"}">${
@@ -1887,7 +2082,8 @@ function batchEditor(){
       <div class="panel-body">
         <label class="fld"><span>Batch</span><input data-b="name" value="${esc(b.name)}"
           style="font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:18px"></label>
-        <p class="muted small" style="margin:6px 0 0">${esc(b.brewDate||"no date")} \u00b7 ${esc(b.status)}${
+        <p class="muted small" style="margin:6px 0 0">${esc((b.recipe&&b.recipe.mash&&b.recipe.mash.name)||"no mash set")}
+          \u00b7 ${esc(b.brewDate||"no date")} \u00b7 ${esc(b.status)}${
           b.baseRecipeName?" \u00b7 from "+esc(b.baseRecipeName):""}${
           b.stockTaken?` \u00b7 taken from stock ${esc(b.stockTaken.at)}`:""}</p>
       </div></div>
@@ -2132,14 +2328,16 @@ function libMeta(cat,name){
 /* A sandboxed iframe ignores window.confirm and returns false, so every destructive
    action silently did nothing. Ask inside the page instead. */
 let CONFIRM=null, PENDING_BACKUP=null;
-function confirmBox(title,message,yesLabel,onYes){
-  CONFIRM=onYes;
+let CONFIRM_ALT=null;
+function confirmBox(title,message,yesLabel,onYes,opts){
+  CONFIRM=onYes; CONFIRM_ALT=(opts&&opts.onAlt)||null;
   const dlg=document.getElementById("dlg");
   document.getElementById("dlg-body").innerHTML=
     `<h2>${esc(title)}</h2>
      <p class="small muted" style="margin:8px 0 18px">${esc(message)}</p>
      <div class="inline">
        <button class="btn fix" data-act="cf-no" style="min-height:44px;padding:0 18px">Cancel</button>
+       ${opts&&opts.alt?`<button class="btn fix" data-act="cf-alt" style="min-height:44px;padding:0 18px">${esc(opts.alt)}</button>`:""}
        <button class="btn btn-primary fix" data-act="cf-yes" style="min-height:44px;padding:0 18px">${esc(yesLabel)}</button>
      </div>`;
   if(!dlg.open) dlg.showModal();
@@ -2208,7 +2406,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.14.0";
+const APP_VERSION="3.17.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -2877,6 +3075,8 @@ dlgEl.addEventListener("click",e=>{
   if(t.dataset.sprm){ S.splitRows.splice(+t.dataset.sprm,1);
     const even=rnd(100/S.splitRows.length,1); S.splitRows.forEach(x=>x.pct=even);
     if(S.splitDraw) S.splitDraw(); return; }
+  if(t.dataset.picked!==undefined){ applyPick(+t.dataset.picked); return; }
+  if(a==="pick-cancel"){ PICK_AT=null; dlgEl.close(); return; }
   if(a==="rs-cancel"){ PENDING_BACKUP=null; dlgEl.close(); return; }
   if(a==="rs-merge"||a==="rs-replace"){
     const doc=PENDING_BACKUP; PENDING_BACKUP=null; dlgEl.close();
@@ -2905,15 +3105,22 @@ dlgEl.addEventListener("click",e=>{
     }catch(e){ flash(e&&e.message?e.message:"restore failed"); }
     return;
   }
-  if(a==="cf-yes"){ const fn=CONFIRM; CONFIRM=null; dlgEl.close(); if(fn) fn(); return; }
-  if(a==="cf-no"){ CONFIRM=null; dlgEl.close(); return; }
+  if(a==="cf-yes"){ const fn=CONFIRM; CONFIRM=null; CONFIRM_ALT=null; dlgEl.close(); if(fn) fn(); return; }
+  if(a==="cf-alt"){ const fn=CONFIRM_ALT; CONFIRM=null; CONFIRM_ALT=null; dlgEl.close(); if(fn) fn(); return; }
+  if(a==="cf-no"){ CONFIRM=null; CONFIRM_ALT=null; dlgEl.close(); return; }
   if(a==="sp-add"){ S.splitRows.push({name:"Part "+String.fromCharCode(65+S.splitRows.length),pct:0});
     const even=rnd(100/S.splitRows.length,1); S.splitRows.forEach(x=>x.pct=even); if(S.splitDraw) S.splitDraw(); }
   else if(a==="sp-cancel"){ S.splitRows=null; dlgEl.close(); }
   else if(a==="sp-go"){ doSplit(); }
 });
 dlgEl.addEventListener("input",e=>{
-  const el=e.target; if(!el.dataset.sp) return;
+  const el=e.target;
+  if(el.id==="pickq"&&PICK_AT){ const v=el.value, pos=el.selectionStart;
+    drawPicker(v);
+    const q=document.getElementById("pickq");
+    if(q){ q.focus(); try{ q.setSelectionRange(pos,pos); }catch(e2){} }
+    return; }
+  if(!el.dataset.sp) return;
   const[i,f]=el.dataset.sp.split(":");
   S.splitRows[+i][f]= f==="pct"?num(el.value):el.value;
   if(f==="pct"&&S.splitDraw) S.splitDraw();
@@ -2987,6 +3194,11 @@ function appClick(e){
   if(t.dataset.act==="solve-toggle"){ S.solveOpen=!S.solveOpen; refreshStats(); return; }
   if(t.dataset.balmode){ S.balMode=t.dataset.balmode; save("settings"); render(); return; }
   if(t.dataset.seco){ navKeep(()=>{S.secO=t.dataset.seco;}); return; }
+  if(t.dataset.act==="save-edit"){ saveEdit(); flash("Saved."); return; }
+  if(t.dataset.rowx){ S.openRow=S.openRow||{};
+    S.openRow[t.dataset.rowx]=!S.openRow[t.dataset.rowx];
+    navKeep(); return; }
+  if(t.dataset.pick){ const[kind,id]=t.dataset.pick.split(":"); openPicker(kind,id); return; }
   if(t.dataset.secr){ navKeep(()=>{S.secR=t.dataset.secr;}); return; }
   if(t.dataset.secb){ navKeep(()=>{S.secB=t.dataset.secb;}); return; }
   if(t.dataset.pfx){ S.pfOpen=S.pfOpen||{}; S.pfOpen[t.dataset.pfx]=!S.pfOpen[t.dataset.pfx]; render(); return; }
@@ -3036,10 +3248,10 @@ function appClick(e){
         save("recipes"); flash("Removed "+ids.length+"."); render(); });
   }
   if(a==="new-recipe"){const n=BLANK();S.recipes.push(n);save("recipes");nav(()=>{S.openRecipe=n.id;S.recipeView="edit";});}
-  else if(a==="back"){nav(()=>{S.openRecipe=null;});}
-  else if(a==="edit-mode"){nav(()=>{S.recipeView="edit";});}
-  else if(a==="read-mode"){nav(()=>{S.recipeView="read";});}
-  else if(a==="backb"){nav(()=>{S.openBatch=null;});}
+  else if(a==="back"){ leaveEdit(()=>nav(()=>{S.openRecipe=null;})); }
+  else if(a==="edit-mode"){nav(()=>{S.recipeView="edit";}); beginEdit(); }
+  else if(a==="read-mode"){ leaveEdit(()=>nav(()=>{S.recipeView="read";})); }
+  else if(a==="backb"){ leaveEdit(()=>nav(()=>{S.openBatch=null;})); }
   else if(a==="import"){S.importTo=S.tab;filein.click();}
   else if(a==="import-bsmx"){S.importTo="bsmx";filein.click();}
   else if(a==="export-all"){
@@ -3210,6 +3422,8 @@ function conv(el,raw){
 }
 app.addEventListener("input",e=>{
   const el=e.target, r=activeRecipe(), b=curB(), K=activeKey();
+  if(el.dataset.p||el.dataset.e||el.dataset.m||el.dataset.s||el.dataset.x||el.dataset.b||el.dataset.r)
+    setTimeout(markDirty,0);
   if(isLocked()&&(el.dataset.p||el.dataset.e||el.dataset.m||el.dataset.s)) return;
   if(el.hasAttribute("data-loadeq")){
     const p=S.equipProfiles.find(x=>x.id===el.value); if(p&&r){
