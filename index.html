@@ -502,6 +502,12 @@ function fill(r){
 }
 function migrate(r){
   if(Object.isFrozen(r)) r=JSON.parse(JSON.stringify(r));
+  if(Array.isArray(r.aka)&&r.aka.length){
+    r.names=r.names||[];
+    r.aka.forEach((a,i)=>{ const id="aka-"+i+"-"+normName(a).replace(/ /g,"-");
+      if(!r.names.some(n=>n.id===id||n.name===a)) r.names.push({id:id,name:a,until:0}); });
+    delete r.aka;
+  }
   if(r.equipment&&r.mash) return fill(r);
   const eq=Object.assign(EQ_DEFAULT(),{name:"From earlier version",batchGal:num(r.batchGal)||5,boilMin:num(r.boilMin)||60,
     evapGalHr:num(r.evapGalHr),trubGal:num(r.trubGal),effPct:num(r.effPct)||72,deadspaceGal:0});
@@ -934,6 +940,24 @@ function newBatchFrom(base,name){
   save("batches"); nav(()=>{S.tab="batches"; S.openBatch=S.batches[S.batches.length-1].id;});
 }
 
+/* An old revision becomes a base recipe of its own: a new id, its own history starting
+   from nothing, and a note of where it came from. The original is not touched. */
+function copyRevision(base,revId){
+  const L=revList(base), i=L.findIndex(v=>v.id===revId); if(i<0) return;
+  const v=L[i], c=snapshot(Object.assign({},v.recipe,{id:"x"}));
+  delete c.revs; delete c.names; delete c.aka;
+  /* plain lower case here: normName drops anything in brackets, which is the whole suffix */
+  const key=s=>String(s||"").trim().toLowerCase();
+  const taken={}; S.recipes.forEach(r=>taken[key(r.name)]=1);
+  let nm=(v.name||base.name)+" (revision "+(i+1)+")", k=2;
+  while(taken[key(nm)]&&k<1000) nm=(v.name||base.name)+" (revision "+(i+1)+", "+(k++)+")";
+  c.name=nm; c.locked=false; c.created=Date.now();
+  c.copiedFrom={id:base.id,name:base.name,rev:v.id,n:i+1,at:v.at};
+  S.recipes.push(c); save("recipes");
+  flash("Revision "+(i+1)+" copied to a new base recipe.");
+  nav(()=>{ S.openRecipe=c.id; S.recipeView="read"; S.secO="summary"; });
+}
+
 /* Nothing in it, nothing written on it: safe to offer for removal. */
 const isEmptyRecipe=r=>!(r.fermentables||[]).length && !(r.hops||[]).length
   && !(r.yeasts||[]).length && !(r.miscs||[]).length && !String(r.notes||"").trim();
@@ -958,7 +982,10 @@ function dupeGroups(){
 }
 function recipeList(){
   const q=normName(S.recQ||"");
-  const list=S.recipes.filter(r=>!q||normName(r.name).indexOf(q)>-1||normName(r.style).indexOf(q)>-1);
+  const qid=String(S.recQ||"").trim().toLowerCase();
+  const list=S.recipes.filter(r=>!q||normName(r.name).indexOf(q)>-1||normName(r.style).indexOf(q)>-1
+    ||(qid.length>=4&&String(r.id).toLowerCase().indexOf(qid)===0)
+    ||formerNames(r).some(a=>normName(a).indexOf(q)>-1));
   const cards=list.slice().sort((a,b)=>b.created-a.created).map(r=>{
     const c=calc(r), brews=S.batches.filter(b=>b.baseRecipeId===r.id&&!(b.parentBatchId&&S.batches.some(x=>x.id===b.parentBatchId))).length;
     return `<button class="rcard" data-open="${r.id}"><span class="swatch" style="background:${srmColor(c.srm)}"></span>
@@ -1098,7 +1125,8 @@ function recipeOverview(r){
   const SECS=[["summary","Summary"],["fermentables","Fermentables"],["hops","Hops"]]
     .concat(misc?[["misc","Misc"]]:[]).concat([["mash","Mash & water"]])
     .concat(brews.length?[["brews","Brewed "+brews.length+"\u00d7"]]:[])
-    .concat(r.notes?[["notes","Notes"]]:[]);
+    .concat(r.notes?[["notes","Notes"]]:[])
+    .concat([["history",(r.revs||[]).length?"History ("+(r.revs||[]).length+")":"History"]]);
   const body =
     sec==="fermentables" ? `<div class="panel"><div class="panel-head"><h2>Fermentables</h2>
         <span class="small muted">${wOut(totLb)} ${wLbl()}</span></div><div class="panel-body">${grain}</div></div>`
@@ -1128,6 +1156,7 @@ function recipeOverview(r){
             <span class="muted">${esc(b.brewDate||"no date")}</span>
             <span style="width:74px;text-align:right">${b.actualOG?"OG "+b.actualOG:esc(b.status)}</span></div>`).join("")}
         </div></div>`
+  : sec==="history" ? historyPanel(r)
   : sec==="notes" ? `<div class="panel"><div class="panel-head"><h2>Notes</h2></div>
         <div class="panel-body small" style="white-space:pre-wrap">${esc(r.notes)}</div></div>`
   : `<div class="panel"><div class="panel-body" id="stats"></div></div>
@@ -1143,6 +1172,11 @@ function recipeOverview(r){
         <h1 style="font-family:'Bricolage Grotesque',sans-serif;font-size:22px;font-weight:700;letter-spacing:-0.02em">${esc(r.name)}
           ${L?`<span class="lockmark">locked</span>`:""}</h1>
         <p class="muted small" style="margin:4px 0 0">${esc(r.style||"No style set")} \u00b7 ${vOut(c.batch)} ${vLbl()} \u00b7 ${rnd(num(eq.effPct),1)}% eff \u00b7 ${esc(r.type)}</p>
+        <p class="muted small" style="margin:2px 0 0" data-recid>Recipe ID <span style="font-family:ui-monospace,monospace">${esc(r.id)}</span>${
+          (r.revs||[]).length?` \u00b7 revision ${(r.revs||[]).length}`:""}${
+          formerNames(r).length?` \u00b7 formerly ${formerNames(r).slice(0,2).map(esc).join(", ")}${formerNames(r).length>2?"\u2026":""}`:""}</p>
+        ${r.copiedFrom?`<p class="muted small" style="margin:2px 0 0">Copied from \u201c${esc(
+          (S.recipes.find(x=>x.id===r.copiedFrom.id)||{}).name||r.copiedFrom.name)}\u201d, revision ${esc(r.copiedFrom.n)}</p>`:""}
       </div></div>
     ${secBar(SECS,sec,"seco")}
     ${sec==="summary"?"":`<div class="panel"><div class="panel-body" id="stats" style="display:none"></div>
@@ -1175,6 +1209,8 @@ function recipeEditor(){
       ${L?`<div class="lockbar">Locked. Brewing this copies it into a batch you can change freely; the reference stays as it is.</div>`:""}
       <fieldset${dis}><div class="panel-body cols">
         <label class="fld" style="grid-column:1/-1"><span>Recipe name</span><input data-p="name" value="${esc(r.name)}"></label>
+        <p class="note" style="grid-column:1/-1;margin:0">Recipe ID <span style="font-family:ui-monospace,monospace">${esc(r.id)}</span> stays the same whatever it is called.${
+          brews.length?` Rename it and the ${brews.length===1?"batch":brews.length+" batches"} brewed from it follow when you save.`:""}</p>
         <label class="fld"><span>Style</span><select data-p="style">${styleOpts}</select></label>
         <label class="fld"><span>Method</span><select data-p="type">${["All grain","BIAB","Extract","Partial mash"].map(t=>
           `<option${r.type===t?" selected":""}>${t}</option>`).join("")}</select></label>
@@ -1654,6 +1690,249 @@ function applyBsmx(rows){
 
 
 
+/* ---------- base recipe identity ---------- */
+/* A base recipe is known by its id, which is set once and never changes. Its name can,
+   and the batches brewed from it carry that name inside their own: "170624 - Centennial
+   Blonde". When the base is renamed, they follow. Each batch remembers the base name it
+   last followed (baseRecipeName), so the text to replace is always known, even when the
+   rename arrived from the other device. A batch whose name never held the base name was
+   named by hand, and keeps it. */
+function swapName(s,from,to){
+  s=String(s==null?"":s);
+  if(!from||from===to) return s;
+  /* the last occurrence: the base name ends "160514 - Name", and a date never gets hit */
+  let i=s.lastIndexOf(from);
+  if(i<0) i=s.toLowerCase().lastIndexOf(String(from).toLowerCase());
+  return i<0?s:s.slice(0,i)+to+s.slice(i+from.length);
+}
+/* Brings every batch into line with its base's current name. Returns how many moved.
+   A base being edited here right now is left until it is saved, so a name half-typed
+   when a sync fires is never written into the batches. */
+function followBaseNames(){
+  const busy=(EDIT_SNAP&&EDIT_SNAP.key==="recipes"&&EDIT_SNAP.dirty)?EDIT_SNAP.id:null;
+  const byId={}; (S.recipes||[]).forEach(r=>{ if(r&&r.id) byId[r.id]=r; });
+  let n=0; const moved={};
+  (S.batches||[]).forEach(b=>{
+    const base=b&&b.baseRecipeId&&byId[b.baseRecipeId];
+    if(!base||base.id===busy) return;
+    const now=String(base.name==null?"":base.name);
+    if(!now.trim()) return;
+    const was=String(b.baseRecipeName||"");
+    if(was===now) return;
+    if(was){
+      b.name=swapName(b.name,was,now);
+      if(b.recipe&&typeof b.recipe==="object") b.recipe.name=swapName(b.recipe.name,was,now);
+    }
+    b.baseRecipeName=now; moved[b.id]=b; n++;
+  });
+  /* Following a rename is derived, not an edit: it must not move the batch's clock. If it
+     did, a batch deleted on the other device would look edited after its deletion and
+     come back on the next sync (the fuzz harness found exactly that). The name still
+     travels: the three-way merge sees the field move against the ancestor. */
+  if(n){ try{ SEEN.batches=SEEN.batches||{};
+    Object.keys(moved).forEach(id=>{ SEEN.batches[id]=stable(moved[id]); }); }catch(e){} }
+  /* an open batch keeps its arrival copy in step, or the rename would read as an edit */
+  if(n&&EDIT_SNAP&&EDIT_SNAP.key==="batches"&&moved[EDIT_SNAP.id]){
+    try{ const s=JSON.parse(EDIT_SNAP.json), b=moved[EDIT_SNAP.id];
+      s.name=b.name; s.baseRecipeName=b.baseRecipeName;
+      if(s.recipe&&b.recipe) s.recipe.name=b.recipe.name;
+      EDIT_SNAP.json=JSON.stringify(s); }catch(e){}
+  }
+  return n;
+}
+/* Every name a base recipe has had is kept, dated, and never trimmed: so the history
+   can be read back, and so a backup made before a rename still lines up with the recipe.
+   Rows carry ids, so two devices renaming offline both keep their entries through sync.
+   3.18.0 kept a plain list in aka; it is carried into names on load (migrate). */
+function noteFormerName(r,old){
+  old=String(old==null?"":old).trim();
+  if(!r||!old||old===String(r.name||"").trim()) return;
+  r.names=r.names||[];
+  const last=r.names.slice().sort((a,b)=>(a.until||0)-(b.until||0)).pop();
+  if(last&&last.name===old) return;
+  r.names.push({id:uid(),name:old,until:Date.now()});
+}
+const nameHistory=r=>(r&&r.names||[]).slice().sort((a,b)=>(b.until||0)-(a.until||0));
+/* every former name, for matching and searching */
+const formerNames=r=>nameHistory(r).map(n=>n.name).concat((r&&r.aka)||[])
+  .filter(n=>n&&normName(n)!==normName(r.name));
+
+/* ---------- base recipe revisions ---------- */
+/* A revision is a whole copy of a base recipe's content at a moment it was materially
+   different from the one before. "Material" is anything that changes the beer: the
+   ingredients and their amounts, equipment, mash, style, method, carbonation. The name
+   (kept in names), notes, brewer and the lock are not. Numbers are compared to three
+   places, and both sides are run through migrate(), so a default added by a later
+   version of the app never reads as an edit.
+   Revisions are rows with ids inside the recipe, so sync merges them row by row, and are
+   numbered by time when shown rather than stored with a number two devices could both
+   claim. Revision 1 is the recipe as it stood before the first change was recorded. */
+const NOT_MATERIAL={id:1,name:1,locked:1,created:1,_u:1,aka:1,names:1,revs:1,notes:1,brewer:1,copiedFrom:1};
+function materialOf(r){
+  const norm=v=>{
+    if(Array.isArray(v)) return v.map(norm);
+    if(v&&typeof v==="object"){ const o={};
+      Object.keys(v).forEach(k=>{ if(k!=="id"&&k!=="_u") o[k]=norm(v[k]); }); return o; }
+    if(typeof v==="number") return Math.round(v*1000)/1000;
+    if(typeof v==="string"&&v.trim()!==""&&isFinite(+v)) return Math.round(+v*1000)/1000;
+    return v;
+  };
+  let c; try{ c=migrate(JSON.parse(JSON.stringify(r||{}))); }catch(e){ c=r||{}; }
+  const o={}; Object.keys(c).forEach(k=>{ if(!NOT_MATERIAL[k]) o[k]=norm(c[k]); });
+  return o;
+}
+const materialKey=r=>stable(materialOf(r));
+const revList=r=>((r&&r.revs)||[]).slice().sort((a,b)=>(a.at-b.at)||String(a.id).localeCompare(String(b.id)));
+const latestRev=r=>{ const l=revList(r); return l[l.length-1]||null; };
+function revContent(r){
+  const c=JSON.parse(JSON.stringify(r||{}));
+  ["id","revs","names","aka","_u","locked","copiedFrom"].forEach(k=>delete c[k]);
+  return c;
+}
+/* Records a revision if r has moved since the last one. before is the recipe as it was,
+   used only to lay down revision 1 when there is no history yet. */
+function recordRevision(r,before){
+  if(!r) return false;
+  const now=materialKey(r), last=latestRev(r);
+  if(last){ if(materialKey(last.recipe)===now) return false; }
+  else {
+    if(!before||materialKey(before)===now) return false;
+    r.revs=r.revs||[];
+    r.revs.push({id:uid(),at:Math.min(Date.now()-1,num(before._u)||num(r.created)||Date.now()-1),
+      name:String(before.name||r.name||""),recipe:revContent(before),first:true});
+  }
+  r.revs=r.revs||[];
+  r.revs.push({id:uid(),at:Date.now(),name:String(r.name||""),recipe:revContent(r)});
+  return true;
+}
+/* A recipe being changed for the first time gets its starting point written down at the
+   moment it first differs, so nothing depends on the edit ending tidily: tab switches
+   and closed apps do not pass through Save. */
+function baselineRevision(rec,snapJson){
+  if(!rec||(rec.revs||[]).length) return;
+  let before; try{ before=JSON.parse(snapJson); }catch(e){ return; }
+  if(materialKey(before)===materialKey(rec)) return;
+  const row={id:uid(),at:Math.min(Date.now()-1,num(before._u)||num(rec.created)||Date.now()-1),
+    name:String(before.name||rec.name||""),recipe:revContent(before),first:true};
+  rec.revs=[row];
+  before.revs=[JSON.parse(JSON.stringify(row))];
+  EDIT_SNAP.json=JSON.stringify(before);
+  save("recipes");
+}
+/* Saving a base recipe, or leaving it with edits that already landed: name history,
+   a revision if the beer changed, batch names following. */
+function commitRecipe(rec,beforeJson){
+  let before=null; try{ before=JSON.parse(beforeJson); }catch(e){}
+  if(before&&String(rec.name||"").trim()&&before.name!==rec.name) noteFormerName(rec,before.name);
+  const revved=recordRevision(rec,before);
+  return revved;
+}
+
+/* ---------- what changed between two revisions ---------- */
+const DIFF_EQ={batchGal:["Batch size","v"],boilMin:["Boil time","min"],evapGalHr:["Boil-off","vh"],
+  trubGal:["Trub and chiller loss","v"],deadspaceGal:["Lauter deadspace","v"],effPct:["Efficiency","%"],
+  hopUtilPct:["Hop utilisation","%"],grainAbsorb:["Grain absorption",""],hopAbsorbGalOz:["Hop absorption",""],
+  tunGal:["Tun capacity","v"],hltLossF:["HLT to tun loss","dt"],tunThermalQt:["Tun heat capacity","qt"],name:["Equipment profile","s"]};
+const DIFF_MASH={grainTempF:["Grain temperature","t"],tunTempF:["Tun temperature","t"],spargeTempF:["Sparge temperature","t"],
+  thickQtLb:["Mash thickness",""],infuseTempF:["Infusion water","t"],name:["Mash profile","s"]};
+function fmtVal(v,u){
+  if(u==="s") return "\u201c"+String(v||"\u2014")+"\u201d";
+  if(v===""||v==null) return "\u2014";
+  if(u==="v") return vOut(num(v))+" "+vLbl();
+  if(u==="vh") return vOut(num(v))+" "+vLbl()+"/hr";
+  if(u==="t") return tOut(num(v))+" "+tLbl();
+  if(u==="dt") return rnd(isMetric()?num(v)*5/9:num(v),1)+" "+tLbl();
+  if(u==="%") return rnd(num(v),2)+"%";
+  if(u==="min") return num(v)+" min";
+  if(u==="qt") return rnd(num(v),2)+" qt";
+  return String(rnd(num(v),2));
+}
+const sameVal=(a,b)=>stable(materialOf({x:a}))===stable(materialOf({x:b}));
+/* Lines of plain text, a before and after for each thing that moved. */
+function diffRecipes(a,b){
+  a=a||{}; b=b||{}; const out=[];
+  const fld=(label,x,y,u)=>{ if(!sameVal(x,y)) out.push(label+": "+fmtVal(x,u)+" \u2192 "+fmtVal(y,u)); };
+  fld("Style",a.style,b.style,"s"); fld("Method",a.type,b.type,"s");
+  if(a.carbVols!==undefined||b.carbVols!==undefined) fld("Carbonation",a.carbVols,b.carbVols,"");
+  const rows=(kind,A,B,desc,fields)=>{
+    A=A||[]; B=B||[]; const used={};
+    const find=x=>{ let i=B.findIndex((y,j)=>!used[j]&&x.id&&y.id===x.id);
+      if(i<0) i=B.findIndex((y,j)=>!used[j]&&normName(y.name)===normName(x.name));
+      return i; };
+    A.forEach(x=>{ const i=find(x);
+      if(i<0){ out.push("Removed "+kind+": "+desc(x)); return; }
+      used[i]=1; const y=B[i];
+      const ch=fields.filter(f=>!sameVal(x[f[0]],y[f[0]])).map(f=>f[1]+" "+f[2](x[f[0]])+" \u2192 "+f[2](y[f[0]]));
+      if(normName(x.name)!==normName(y.name)) ch.unshift("now "+(y.name||"\u2014"));
+      if(ch.length) out.push((x.name||kind)+": "+ch.join(", ")); });
+    B.forEach((y,j)=>{ if(!used[j]) out.push("Added "+kind+": "+desc(y)); });
+  };
+  const W=v=>wOut(num(v))+" "+wLbl(), H=v=>hOut(num(v))+" "+hLbl(), P=v=>String(rnd(num(v),2)), S=v=>String(v||"\u2014");
+  rows("fermentable",a.fermentables,b.fermentables,x=>(x.name||"\u2014")+" "+W(x.lb),
+    [["lb","",W],["ppg","PPG",P],["lovibond","\u00b0L",P],["kind","type",S]]);
+  rows("hop",a.hops,b.hops,x=>(x.name||"\u2014")+" "+H(x.oz)+" "+(x.use||"")+(x.use==="Dry hop"?"":" "+num(x.min)+" min"),
+    [["oz","",H],["aa","alpha",v=>rnd(num(v),2)+"%"],["use","",S],["min","time",v=>num(v)+" min"],["form","",S]]);
+  rows("yeast",a.yeasts,b.yeasts,x=>(x.name||"\u2014")+" "+rnd(num(x.atten),0)+"%",
+    [["atten","attenuation",v=>rnd(num(v),2)+"%"]]);
+  rows("misc",a.miscs,b.miscs,x=>(x.name||"\u2014")+" "+num(x.amount)+" "+(x.unit||""),
+    [["amount","",v=>String(num(v))],["unit","",S],["use","",S],["time","time",v=>num(v)+" min"]]);
+  const ea=a.equipment||{}, eb=b.equipment||{};
+  Object.keys(DIFF_EQ).forEach(k=>fld(DIFF_EQ[k][0],ea[k],eb[k],DIFF_EQ[k][1]));
+  const ma=a.mash||{}, mb=b.mash||{};
+  Object.keys(DIFF_MASH).forEach(k=>fld(DIFF_MASH[k][0],ma[k],mb[k],DIFF_MASH[k][1]));
+  rows("mash step",ma.steps,mb.steps,x=>(x.name||"step")+" "+tOut(num(x.tempF))+" "+tLbl()+" "+num(x.timeMin)+" min",
+    [["tempF","",v=>tOut(num(v))+" "+tLbl()],["timeMin","",v=>num(v)+" min"],["type","",S]]);
+  return out;
+}
+/* The handful of figures a brewer reads first, before and after. */
+function figureDelta(a,b){
+  let ca,cb; try{ ca=calc(migrate(JSON.parse(JSON.stringify(a)))); cb=calc(migrate(JSON.parse(JSON.stringify(b)))); }catch(e){ return ""; }
+  const f=[["OG",c=>c.og.toFixed(3)],["FG",c=>c.fg.toFixed(3)],["ABV",c=>c.abv.toFixed(2)+"%"],
+    ["IBU",c=>c.ibu.toFixed(2)],["SRM",c=>c.srm.toFixed(2)]];
+  return f.filter(([,g])=>g(ca)!==g(cb)).map(([l,g])=>l+" "+g(ca)+" \u2192 "+g(cb)).join(" \u00b7 ");
+}
+const figuresOf=a=>{ try{ const c=calc(migrate(JSON.parse(JSON.stringify(a))));
+  return "OG "+c.og.toFixed(3)+" \u00b7 IBU "+c.ibu.toFixed(2)+" \u00b7 SRM "+c.srm.toFixed(2)+" \u00b7 ABV "+c.abv.toFixed(2)+"%"; }catch(e){ return ""; } };
+const fmtWhen=t=>t?new Date(t).toLocaleString([], {year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"date not recorded";
+function historyPanel(r){
+  const L=revList(r), names=nameHistory(r), legacy=(r.aka||[]).filter(a=>!names.some(n=>n.name===a));
+  const cur=L.length?L.length:0, moved=L.length&&materialKey(L[L.length-1].recipe)!==materialKey(r);
+  const open=S.revOpen||{};
+  const revs=L.map((v,i)=>({v,i})).reverse().map(({v,i})=>{
+    const prev=i?L[i-1]:null, isCur=i===L.length-1&&!moved;
+    const delta=prev?figureDelta(prev.recipe,v.recipe):"";
+    const lines=prev?diffRecipes(prev.recipe,v.recipe):[];
+    const head=prev?(delta||lines[0]||"No difference in the figures"):"As first recorded \u00b7 "+figuresOf(v.recipe);
+    return `<div style="padding:10px 0;border-top:1px solid var(--line)" data-rev="${esc(v.id)}">
+      <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap">
+        <b style="flex:1;min-width:140px">Revision ${i+1}${isCur?` <span class="lockmark">current</span>`:""}</b>
+        <span class="muted small">${esc(fmtWhen(v.at))}</span></div>
+      ${v.name&&v.name!==r.name?`<div class="small muted">then called \u201c${esc(v.name)}\u201d</div>`:""}
+      <div class="small" style="margin-top:4px">${esc(head)}</div>
+      ${open[v.id]&&prev?`<ul class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">${
+        lines.length?lines.map(l=>`<li>${esc(l)}</li>`).join(""):`<li class="muted">Only rounding moved.</li>`}</ul>`:""}
+      ${open[v.id]&&!prev?`<p class="small muted" style="margin:8px 0 0">${esc(figuresOf(v.recipe))}</p>`:""}
+      <div class="inline" style="margin-top:8px">
+        <button class="btn btn-sm" data-revshow="${esc(v.id)}">${open[v.id]?"Hide changes":(prev?"What changed":"Figures")}</button>
+        <button class="btn btn-sm" data-revcopy="${esc(v.id)}">Copy to a new base recipe</button></div>
+    </div>`; }).join("");
+  const unsaved=moved?`<div class="note" style="margin:0 0 6px">Changed since revision ${cur}: ${esc(
+      figureDelta(L[L.length-1].recipe,r)||diffRecipes(L[L.length-1].recipe,r)[0]||"")}. It becomes revision ${cur+1} when saved.</div>`:"";
+  const nm=names.map(n=>`<div style="display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap">
+      <span style="flex:1;min-width:140px">${esc(n.name)}</span>
+      <span class="muted small">${n.until?"until "+esc(fmtWhen(n.until)):"date not recorded"}</span></div>`).join("")
+    +legacy.map(a=>`<div style="display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line)">
+      <span style="flex:1">${esc(a)}</span><span class="muted small">date not recorded</span></div>`).join("");
+  return `<div class="panel"><div class="panel-head"><h2>Revisions</h2>
+      <span class="small muted">${L.length?L.length+" recorded":"none yet"}</span></div>
+    <div class="panel-body">${unsaved}${revs||`<p class="small muted" style="margin:0">No changes recorded yet. The first
+      time an ingredient, amount, the equipment or the mash is changed and saved, the recipe as it was becomes
+      revision 1 and the new one revision 2. Renaming, notes and the lock are not revisions.</p>`}</div></div>
+    <div class="panel"><div class="panel-head"><h2>Earlier names</h2>
+      <span class="small muted">now \u201c${esc(r.name)}\u201d</span></div>
+    <div class="panel-body">${nm||`<p class="small muted" style="margin:0">It has only ever been called this.</p>`}</div></div>`;
+}
+
 /* ---------- unsaved changes ---------- */
 /* Edits still land immediately, so nothing is lost to a closed tab. What the Save and
    Discard buttons decide is whether the state you arrived with is the one you keep:
@@ -1662,15 +1941,27 @@ let EDIT_SNAP=null;
 function beginEdit(){
   const k=activeKey();
   const id=k==="batches"?S.openBatch:S.openRecipe;
+  /* A base recipe left by a tab or a tap elsewhere never passed through Save, but its
+     edits had already landed. Close it out the same way. */
+  if(EDIT_SNAP&&EDIT_SNAP.key==="recipes"&&!(k==="recipes"&&EDIT_SNAP.id===id)) closeRecipeEdit();
   if(!id){ EDIT_SNAP=null; return; }
   if(EDIT_SNAP&&EDIT_SNAP.key===k&&EDIT_SNAP.id===id) return;
   const rec=(S[k]||[]).find(x=>x.id===id);
   EDIT_SNAP=rec?{key:k,id:id,json:JSON.stringify(rec),dirty:false}:null;
 }
+function closeRecipeEdit(){
+  const snap=EDIT_SNAP; EDIT_SNAP=null;
+  if(!snap||snap.key!=="recipes") return;
+  const rec=(S.recipes||[]).find(x=>x.id===snap.id); if(!rec) return;
+  let ch=commitRecipe(rec,snap.json);
+  if(ch) save("recipes");
+  if(followBaseNames()) save("batches");
+}
 function markDirty(){
   if(!EDIT_SNAP) return;
   const rec=(S[EDIT_SNAP.key]||[]).find(x=>x.id===EDIT_SNAP.id);
   if(!rec) return;
+  if(EDIT_SNAP.key==="recipes") baselineRevision(rec,EDIT_SNAP.json);
   const now=stable(rec)!==stable(JSON.parse(EDIT_SNAP.json));
   if(now!==EDIT_SNAP.dirty){ EDIT_SNAP.dirty=now; paintDirty(); }
 }
@@ -1682,13 +1973,21 @@ function paintDirty(){
   if(m) m.hidden=!isDirty();
 }
 function saveEdit(){
-  if(!EDIT_SNAP) return;
+  if(!EDIT_SNAP) return 0;
   const rec=(S[EDIT_SNAP.key]||[]).find(x=>x.id===EDIT_SNAP.id);
+  let revved=false;
+  if(rec&&EDIT_SNAP.key==="recipes") revved=commitRecipe(rec,EDIT_SNAP.json);
   EDIT_SNAP.json=rec?JSON.stringify(rec):EDIT_SNAP.json;
   EDIT_SNAP.dirty=false;
   save(EDIT_SNAP.key);
+  let n=0;
+  if(EDIT_SNAP.key==="recipes"){ n=followBaseNames(); if(n) save("batches"); }
   paintDirty();
+  SAVE_NOTE=(revved&&rec?"Saved as revision "+revList(rec).length+".":"Saved.")
+    +(n?" "+n+" batch"+(n===1?"":"es")+" renamed to match.":"");
+  return n;
 }
+let SAVE_NOTE="Saved.";
 function discardEdit(){
   if(!EDIT_SNAP) return;
   const k=EDIT_SNAP.key, id=EDIT_SNAP.id;
@@ -2406,7 +2705,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.17.0";
+const APP_VERSION="3.19.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -2556,6 +2855,11 @@ async function doSync(reason){
     SYNC_KEYS.forEach(stamp);
     const remote=await ADAPTER.get();
     const r=mergeDoc(remote);
+    /* No stamp here. Stamping after a merge reads every record that just arrived as a
+       local edit and gives it this moment's time, which outranks the other device's
+       deletions (3.18.0 shipped that; the fuzz harness caught it). A follow-rename moves
+       no clock anyway, and the put below carries it. */
+    if(followBaseNames()) r.changed=true;
     await ADAPTER.put(syncDoc());
     reshadow();
     SYNC_KEYS.forEach(k=>{ try{ localStorage.setItem(LS+k,JSON.stringify(S[k])); }catch(e){} });
@@ -2687,16 +2991,31 @@ function backupDoc(){
    name first; merging then updates in place instead of duplicating. */
 function alignIds(doc){
   const nameOf=(k,r)=>k==="inventory"?(r.cat||"")+"|"+normName(r.name):normName(r.name);
+  /* a base recipe also answers to what it used to be called */
+  const akaOf=(k,r)=>k==="recipes"?formerNames(r).map(normName).filter(Boolean):[];
+  const remap={};
   SYNC_KEYS.forEach(k=>{
     const incoming=doc.data[k]; if(!incoming||!incoming.length) return;
-    const mine={}, taken={};
+    const mine={}, taken={}, map=remap[k]={};
     (S[k]||[]).forEach(r=>{ const n=nameOf(k,r); if(n&&!mine[n]) mine[n]=r.id; });
+    (S[k]||[]).forEach(r=>akaOf(k,r).forEach(n=>{ if(!mine[n]) mine[n]=r.id; }));
     const byId={}; (S[k]||[]).forEach(r=>byId[r.id]=1);
+    incoming.forEach(r=>{ if(r&&byId[r.id]) taken[r.id]=1; });   /* already the same record */
     incoming.forEach(r=>{
-      if(byId[r.id]) { taken[r.id]=1; return; }      /* already the same record */
-      const n=nameOf(k,r), hit=n&&mine[n];
-      if(hit&&!taken[hit]){ r.id=hit; taken[hit]=1; }
+      if(!r||byId[r.id]) return;
+      const hit=[nameOf(k,r)].concat(akaOf(k,r)).map(n=>n&&mine[n]).find(h=>h&&!taken[h]);
+      if(hit){ map[r.id]=hit; r.id=hit; taken[hit]=1; }
     });
+  });
+  /* A batch points at its base recipe, and a split part at its parent, by id. When an id
+     is lined up above, what points at it has to move with it, or the batch arrives
+     orphaned from the recipe it was brewed from. */
+  const rm=remap.recipes||{}, bm=remap.batches||{};
+  (doc.data.batches||[]).forEach(b=>{
+    if(!b) return;
+    if(b.baseRecipeId&&rm[b.baseRecipeId]) b.baseRecipeId=rm[b.baseRecipeId];
+    if(b.parentBatchId&&bm[b.parentBatchId]) b.parentBatchId=bm[b.parentBatchId];
+    if(Array.isArray(b.splitInto)) b.splitInto=b.splitInto.map(id=>bm[id]||id);
   });
   return doc;
 }
@@ -2736,6 +3055,12 @@ function restoreDoc(doc){
   SYNC_KEYS.forEach(k=>{
     const mine={}; (S[k]||[]).forEach(r=>mine[r.id]=r);
     doc.data[k]=(doc.data[k]||[]).map(r=>mine[r.id]?overlay(mine[r.id],r):r);
+    /* History is only ever added to. An overlay replaces lists, which would let an old
+       backup drop revisions and names recorded since; join the two by row id instead. */
+    if(k==="recipes") doc.data[k].forEach(r=>{ const m=mine[r.id]; if(!m) return;
+      ["revs","names"].forEach(f=>{ const by={};
+        (m[f]||[]).concat(r[f]||[]).forEach(x=>{ if(x&&x.id) by[x.id]=x; });
+        const v=Object.values(by); if(v.length) r[f]=v; }); });
   });
   const t=Object.assign({},doc.tombs||{});
   SYNC_KEYS.forEach(k=>{
@@ -2744,6 +3069,9 @@ function restoreDoc(doc){
     S.tombs=S.tombs||{}; S.tombs[k]=tk;
     save(k);
   });
+  /* a restore that changed a recipe with history is a revision like any other */
+  if((S.recipes||[]).filter(r=>(r.revs||[]).length&&recordRevision(r)).length) save("recipes");
+  if(followBaseNames()) save("batches");
   rebase();
 }
 function syncView(){
@@ -3194,7 +3522,9 @@ function appClick(e){
   if(t.dataset.act==="solve-toggle"){ S.solveOpen=!S.solveOpen; refreshStats(); return; }
   if(t.dataset.balmode){ S.balMode=t.dataset.balmode; save("settings"); render(); return; }
   if(t.dataset.seco){ navKeep(()=>{S.secO=t.dataset.seco;}); return; }
-  if(t.dataset.act==="save-edit"){ saveEdit(); flash("Saved."); return; }
+  if(t.dataset.act==="save-edit"){ saveEdit(); flash(SAVE_NOTE); return; }
+  if(t.dataset.revshow){ S.revOpen=S.revOpen||{}; S.revOpen[t.dataset.revshow]=!S.revOpen[t.dataset.revshow]; navKeep(); return; }
+  if(t.dataset.revcopy&&base){ copyRevision(base,t.dataset.revcopy); return; }
   if(t.dataset.rowx){ S.openRow=S.openRow||{};
     S.openRow[t.dataset.rowx]=!S.openRow[t.dataset.rowx];
     navKeep(); return; }
@@ -3560,6 +3890,8 @@ if(!S.settings.theme) S.settings.theme="dark";
 paintTheme();
 S.recipes=(S.recipes||[]).map(migrate);
 S.batches=(S.batches||[]).map(migrateBatch);
+if(S.recipes.filter(r=>(r.revs||[]).length&&recordRevision(r)).length) save("recipes");
+if(followBaseNames()) save("batches");
 render();
 connect();
 syncBoot();
