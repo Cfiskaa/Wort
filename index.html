@@ -132,6 +132,24 @@ tr.row td{border-top:1px solid var(--line)}
 .note{font-size:12.5px; color:var(--muted); margin-top:8px}
 .syncline{font-size:12px; color:var(--muted); padding:6px 14px 0}
 .chartwrap{overflow-x:auto}
+.cmptbl{display:grid; gap:0; font-size:13.5px}
+.cmptbl > div{padding:7px 0; border-top:1px solid var(--line); min-width:0}
+.cmptbl .lbl{color:var(--muted); position:sticky; left:0; z-index:1; background:var(--surface); padding-right:10px}
+.cmptbl .val{text-align:right; font-variant-numeric:tabular-nums; padding-left:8px}
+.cmptbl .val b{font-family:"Bricolage Grotesque",sans-serif; font-weight:700}
+.cmptbl .d{display:block; font-size:11.5px; color:var(--muted); font-weight:400}
+.cmptbl .hd{border-top:0; vertical-align:bottom; padding-bottom:9px}
+.cmptbl .grp{grid-column:1/-1; border-top:1px solid var(--line-strong); padding:13px 0 3px}
+.cmptbl .grp span{position:sticky; left:0; display:inline-block; font-size:12px; font-weight:600; color:var(--muted)}
+.cmphead{font-size:12.5px; line-height:1.3; text-align:right; white-space:normal}
+.cmphead .pip{display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:5px}
+.cmpkey{display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); margin-top:8px}
+.cmpkey i{display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px}
+.cmpbox{flex:0 0 20px; width:20px; height:20px; border:1.5px solid var(--line-strong); border-radius:5px;
+  align-self:center; display:flex; align-items:center; justify-content:center; font-size:12px;
+  color:var(--accent-ink); background:var(--surface)}
+.rcard[aria-pressed="true"]{border-color:var(--accent)}
+.rcard[aria-pressed="true"] .cmpbox{background:var(--accent); border-color:var(--accent)}
 .inline{display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end}
 .inline > *{flex:1 1 110px}
 dialog{border:1px solid var(--line-strong); border-radius:12px; background:var(--surface); color:var(--ink);
@@ -460,6 +478,7 @@ function calc(r){
 
 /* ========================= state & storage ========================= */
 let S={tab:"recipes",recipes:[],batches:[],inventory:[],equipProfiles:[],mashProfiles:[],tombs:{},sync:{provider:"none",clientId:"",lastAt:0,status:""},
+  compare:false,cmpMode:false,cmpSel:[],
   settings:{units:"us",theme:"dark"},openRecipe:null,openBatch:null};
 const LS="wort:v2:", KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","settings","tombs","sync"];
 let DB=null,UIDKEY=null,syncNote="Saved on this device.";
@@ -782,6 +801,7 @@ const TAB_COUNT={recipes:()=>S.recipes.length, batches:()=>S.batches.length,
    says where you are. */
 function currentSectionName(){
   if(S.timerOpen&&TIMER) return "Brew day";
+  if(S.tab==="batches"&&S.compare) return "Compare";
   if(S.tab==="batches"&&S.openBatch){
     const f=BATCH_SECS.find(x=>x[0]===(S.secB||"batch")); return f?f[1]:"Batch";
   }
@@ -842,13 +862,14 @@ function render_(){
   paintChrome();
   if(S.timerOpen&&TIMER){ app.innerHTML=timerView(); paintTimer(); paintSync(); return; }
   if(S.tab==="recipes") app.innerHTML=S.openRecipe?recipeEditor():recipeList();
-  else if(S.tab==="batches") app.innerHTML=S.openBatch?batchEditor():batchList();
+  else if(S.tab==="batches") app.innerHTML=S.compare?compareView():(S.openBatch?batchEditor():batchList());
   else if(S.tab==="inventory") app.innerHTML=inventoryView();
   else if(S.tab==="profiles") app.innerHTML=profilesView();
   else if(S.tab==="sync"){ app.innerHTML=syncView(); paintSyncLine(); }
   else app.innerHTML=toolsView();
   if(S.tab==="recipes"&&S.openRecipe){ beginEdit(); refreshStats(); }
   if(S.tab==="batches"&&S.openBatch){ beginEdit(); refreshStats(); drawFermChart(); paintSession(); }
+  if(S.tab==="batches"&&S.compare) drawCompareChart();
   if(S.tab==="tools") runAllTools();
   paintSync();
   paintNavNow();
@@ -2144,12 +2165,14 @@ function batchList(){
   /* Parts of a split are reached through their parent, not as cards of their own —
      unless you are searching, when hiding a match would be unhelpful. */
   const hasParent=b=>b.parentBatchId&&S.batches.some(x=>x.id===b.parentBatchId);
-  const items=S.batches.filter(b=>q||!hasParent(b))
+  const items=S.batches.filter(b=>q||S.cmpMode||!hasParent(b))
     .filter(b=>!q||normName(b.name).indexOf(q)>-1||normName(b.baseRecipeName).indexOf(q)>-1)
     .slice().sort((a,b)=>(b.brewDate||"").localeCompare(a.brewDate||"")).map(b=>{
     const abv=(b.actualOG&&b.actualFG)?((num(b.actualOG)-num(b.actualFG))*131.25).toFixed(1)+"%":"–";
     const c=b.recipe?calc(b.recipe):null;
-    return `<button class="rcard" data-openb="${b.id}"><span class="swatch" style="background:${srmColor(c?c.srm:(b.srm||8))}"></span>
+    const sel=!!(S.cmpMode&&(S.cmpSel||[]).indexOf(b.id)>-1);
+    return `<button class="rcard" ${S.cmpMode?`data-cmpb="${b.id}" aria-pressed="${sel}"`:`data-openb="${b.id}"`}>${
+      S.cmpMode?`<span class="cmpbox" aria-hidden="true">${sel?"\u2713":""}</span>`:""}<span class="swatch" style="background:${srmColor(c?c.srm:(b.srm||8))}"></span>
       <span style="flex:1;min-width:0"><h3>${esc(b.name)}</h3>
       <div class="meta">${esc(b.brewDate||"no date")} · <span class="status ${esc(b.status)}">${esc(b.status)}</span>${
         b.parentBatchId?` · ${esc(b.splitLabel||"split")}`:(b.splitInto&&b.splitInto.length?` · split ×${b.splitInto.length}`:"")}${
@@ -2162,6 +2185,7 @@ function batchList(){
     <button class="btn btn-sm" data-act="import">Import BeerXML</button>
     <button class="btn btn-sm" data-act="import-bsmx">Session data (.bsmx)</button>
     <button class="btn btn-sm" data-act="export-all">Export all</button>
+    ${S.batches.length>1?`<button class="btn btn-sm" data-act="cmp-mode">${S.cmpMode?"Cancel":"Compare"}</button>`:""}
     <button class="btn btn-primary" data-act="new-batch">New batch</button></div>
     <div class="panel-body">
       ${S.batches.length?`<input type="search" id="bat-q" placeholder="Search ${S.batches.length} batches" value="${esc(S.batQ||"")}" style="margin-bottom:12px">`:""}
@@ -2171,8 +2195,13 @@ function batchList(){
       ${dupExtra?`<div class="note" style="color:var(--warn);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${dupExtra} duplicate batch${dupExtra===1?"":"es"} across ${dups.length} name${dups.length===1?"":"s"} — usually a backup restored into a copy that had its own ids.</span>
         <button class="btn btn-sm" data-act="dedupe">Merge them</button></div>`:""}
-      <div class="note">Each batch carries its own copy of the recipe — change it to match what you actually did without touching the base.</div>
-      </div><div class="syncline" id="syncline"></div></div>`;
+      ${S.cmpMode?`<div class="note">Pick two or more, in any combination \u2014 they do not have to share a base recipe, and split parts are listed here too.</div>`
+        :`<div class="note">Each batch carries its own copy of the recipe \u2014 change it to match what you actually did without touching the base.</div>`}
+      </div><div class="syncline" id="syncline"></div></div>
+      ${S.cmpMode?`<div class="actionbar"><span class="small muted" style="flex:1;align-self:center">${
+        (S.cmpSel||[]).length} selected${(S.cmpSel||[]).length<2?" \u2014 two is the minimum":""}</span>${
+        (S.cmpSel||[]).length?`<button class="btn" data-act="cmp-clear">Clear</button>`:""}${
+        (S.cmpSel||[]).length>1?`<button class="btn btn-primary" data-act="cmp-go">Compare ${(S.cmpSel||[]).length}</button>`:""}</div>`:""}`;
 }
 /* One brew day across several fermenters: the parent holds the shared wort and
    session, each part its own dry hops and fermentation. */
@@ -2449,6 +2478,240 @@ function drawFermChart(){
   </svg><div class="note">Solid line, gravity. Dashed line, temperature.</div>`;
 }
 
+/* ========================= comparing batches ========================= */
+/* Any number of batches side by side. Two is the common case, but nothing below treats
+   two as special: rows are built from an array, and the earliest brew day becomes the
+   column the others are measured against, since that is the order a beer changed in. */
+const CMP_MAX=6;
+/* Mid-tone enough to read on both the dark and the light background. */
+const CMP_COLORS=["#2E9BB0","#C8622F","#6E8F2E","#8A6BC4","#C2447A","#B08A1F"];
+const cmpColor=i=>CMP_COLORS[i%CMP_COLORS.length];
+function cmpList(){
+  return (S.cmpSel||[]).map(id=>S.batches.find(b=>b.id===id)).filter(Boolean)
+    .sort((a,b)=>(a.brewDate||"9999-99-99").localeCompare(b.brewDate||"9999-99-99"));
+}
+/* Short enough to sit in a column head and inside a sentence. */
+function cmpLabel(b){
+  if(b.brewDate){ const d=new Date(b.brewDate+"T12:00:00");
+    if(!isNaN(d)) return d.toLocaleDateString([],{year:"numeric",month:"short",day:"numeric"}); }
+  const n=String(b.name||"this batch");
+  return n.length>20?n.slice(0,19)+"…":n;
+}
+const cmpSgn=d=>d>0?"+":"−";
+const cmpTmp=v=>tOut(v)+" "+tLbl();
+const cmpPts=v=>(v>=0?"+":"−")+Math.round(Math.abs(v))+" points";
+/* Apparent attenuation from what was measured, not from what the yeast promises. */
+function cmpAtten(b){
+  const og=num(b.actualOG), fg=num(b.actualFG);
+  return (og>1&&fg>0&&og>fg)?(1-(fg-1)/(og-1))*100:null;
+}
+function cmpGrainKey(r){
+  return ((((r||{}).fermentables)||[]).map(f=>normName(f.name)+":"+rnd(num(f.lb),2))).sort().join("|");
+}
+/* The widest column of non-null values, and which batch sits at each end. */
+function cmpSpan(a){
+  const ix=a.map((v,i)=>i).filter(i=>a[i]!=null);
+  if(ix.length<2) return null;
+  let lo=ix[0], hi=ix[0];
+  ix.forEach(i=>{ if(a[i]<a[lo]) lo=i; if(a[i]>a[hi]) hi=i; });
+  return {lo,hi,range:a[hi]-a[lo],n:ix.length};
+}
+/* Every figure a set of batches can be lined up on: a label, one value per batch, and
+   formatters for a value and for a difference from the first column. Those are not the
+   same function -- a temperature difference is a span, so it carries no 32 degree offset. */
+function compareRows(list){
+  const C=list.map(b=>{ try{ return calc(b.recipe||BLANK()); }catch(e){ return null; } });
+  const E=list.map(b=>{ try{ return sessionCalc(b); }catch(e){ return null; } });
+  const SE=list.map(b=>b.session||SESSION_BLANK());
+  const ok=v=>!(v==null||v===""||(typeof v==="number"&&!isFinite(v)));
+  const V=fn=>list.map((b,i)=>{ try{ const v=fn(b,C[i],E[i],SE[i]); return ok(v)?v:null; }catch(e){ return null; } });
+  const sg=v=>v>1?v.toFixed(3):"–",      sgD=d=>cmpSgn(d)+Math.round(Math.abs(d)*1000)+" pts";
+  const pc=v=>rnd(v,1)+"%",                   pcD=d=>cmpSgn(d)+rnd(Math.abs(d),1)+" pts";
+  const two=v=>rnd(v,2).toFixed(2),           twoD=d=>cmpSgn(d)+rnd(Math.abs(d),2).toFixed(2);
+  const vol=v=>vOut(v).toFixed(2)+" "+vLbl(), volD=d=>cmpSgn(d)+vOut(Math.abs(d)).toFixed(2)+" "+vLbl();
+  const tmp=v=>cmpTmp(v),                     tmpD=d=>cmpSgn(d)+rnd(isMetric()?Math.abs(d)*5/9:Math.abs(d),1)+" "+tLbl();
+  const pts=v=>(v>=0?"+":"−")+Math.round(Math.abs(v))+" pts", ptsD=d=>cmpSgn(d)+Math.round(Math.abs(d))+" pts";
+  const dys=v=>v+(v===1?" day":" days"),      dysD=d=>cmpSgn(d)+Math.abs(d)+(Math.abs(d)===1?" day":" days");
+  const rate=v=>vOut(v).toFixed(2)+" "+vLbl()+"/hr", rateD=d=>cmpSgn(d)+vOut(Math.abs(d)).toFixed(2)+" "+vLbl()+"/hr";
+  const R=(label,fn,f,df)=>({label,vals:V(fn),fmt:f,dfmt:df});
+  const groups=[
+    {title:"What the recipe predicts", rows:[
+      R("Original gravity",(b,c)=>c&&c.og,sg,sgD),
+      R("Final gravity",(b,c)=>c&&c.fg,sg,sgD),
+      R("Alcohol",(b,c)=>c&&c.abv,pc,pcD),
+      R("Bitterness",(b,c)=>c&&c.ibu,two,twoD),
+      R("Colour",(b,c)=>c&&c.srm,two,twoD),
+      R("BU:GU",(b,c)=>c&&c.bu,two,twoD),
+      R("Batch size",(b,c)=>c&&c.batch,vol,volD)]},
+    {title:"What actually happened", rows:[
+      R("Measured OG",(b,c,e)=>(e&&e.og>1)?e.og:null,sg,sgD),
+      R("Measured FG",b=>num(b.actualFG)>1?num(b.actualFG):null,sg,sgD),
+      R("Alcohol",b=>(num(b.actualOG)>1&&num(b.actualFG)>0)?(num(b.actualOG)-num(b.actualFG))*131.25:null,pc,pcD),
+      R("Apparent attenuation",b=>cmpAtten(b),pc,pcD),
+      R("OG against its target",(b,c,e)=>e&&e.ogDelta,pts,ptsD),
+      R("Mash efficiency",(b,c,e)=>e&&e.mashEff,pc,pcD),
+      R("Kettle efficiency",(b,c,e)=>e&&e.kettleEff,pc,pcD),
+      R("Brewhouse efficiency",(b,c,e)=>e&&e.bhEff,pc,pcD),
+      R("Days fermenting",b=>{ const d=daysBetween(b.brewDate,b.packagedDate); return typeof d==="number"?d:null; },dys,dysD)]},
+    {title:"The brew day", rows:[
+      R("Strike water",(b,c,e,s)=>num(s.strikeTempF)||null,tmp,tmpD),
+      R("Mash in, hit",(b,c,e,s)=>num(s.mashInTempF)||null,tmp,tmpD),
+      R("Mash out",(b,c,e,s)=>num(s.mashOutTempF)||null,tmp,tmpD),
+      R("Mash pH",(b,c,e,s)=>num(s.mashPH)||null,two,twoD),
+      R("First runnings",(b,c,e,s)=>num(s.firstRunSG)>1?num(s.firstRunSG):null,sg,sgD),
+      R("Pre-boil gravity",(b,c,e)=>(e&&e.preSG>1)?e.preSG:null,sg,sgD),
+      R("Pre-boil volume",(b,c,e)=>(e&&e.preGal)||null,vol,volD),
+      R("Post-boil volume",(b,c,e)=>(e&&e.postGal)||null,vol,volD),
+      R("Into the fermenter",(b,c,e)=>(e&&e.fermGal)||null,vol,volD),
+      R("Boil-off",(b,c,e)=>e&&e.evap,rate,rateD),
+      R("Pitch temperature",(b,c,e,s)=>num(s.pitchTempF)||null,tmp,tmpD)]}];
+  /* A row nobody measured is not a row. */
+  return groups.map(g=>({title:g.title,rows:g.rows.filter(r=>r.vals.some(v=>v!=null))}))
+    .filter(g=>g.rows.length);
+}
+/* Observations, not conclusions: what the numbers do when set beside each other. Two
+   figures moving together is worth pointing at; which one caused the other is the
+   brewer's call, and the app does not pretend to know. */
+function compareNotes(list){
+  const out=[], L=list.map(cmpLabel);
+  const E=list.map(b=>{ try{ return sessionCalc(b); }catch(e){ return null; } });
+  const SE=list.map(b=>b.session||SESSION_BLANK());
+  const mash=SE.map(s=>num(s.mashInTempF)||null);
+  const fg=list.map(b=>num(b.actualFG)>1?num(b.actualFG):null);
+  const mS=cmpSpan(mash), fS=cmpSpan(fg);
+  if(mS&&fS&&mS.range>=2&&fS.range>=0.002)
+    out.push("Mash in ran from "+cmpTmp(mash[mS.lo])+" to "+cmpTmp(mash[mS.hi])+
+      ", and final gravity from "+fg[fS.lo].toFixed(3)+" to "+fg[fS.hi].toFixed(3)+". "+
+      (mS.lo===fS.lo?"The coolest mash, "+L[mS.lo]+", is also the one that finished driest."
+        :"The coolest mash was "+L[mS.lo]+"; the driest finish was "+L[fS.lo]+"."));
+  const ke=E.map(e=>(e&&e.kettleEff!=null)?e.kettleEff:null), kS=cmpSpan(ke);
+  if(kS&&kS.range>=3){
+    const keys=list.map(b=>cmpGrainKey(b.recipe)), same=keys.every(k=>k===keys[0]);
+    out.push((same?"The grain bill is the same in all of these, and kettle efficiency still runs "
+                  :"Kettle efficiency runs ")+
+      rnd(ke[kS.lo],1)+"% to "+rnd(ke[kS.hi],1)+"%, lowest on "+L[kS.lo]+" and highest on "+L[kS.hi]+".");
+  }
+  const od=E.map(e=>(e&&e.ogDelta!=null)?e.ogDelta:null);
+  const have=od.map((v,i)=>i).filter(i=>od[i]!=null);
+  if(have.length>=2){
+    let near=have[0], far=have[0];
+    have.forEach(i=>{ if(Math.abs(od[i])<Math.abs(od[near])) near=i; if(Math.abs(od[i])>Math.abs(od[far])) far=i; });
+    if(Math.abs(Math.abs(od[far])-Math.abs(od[near]))>=3)
+      out.push(L[near]+" came closest to its own target gravity, "+cmpPts(od[near])+
+        "; "+L[far]+" was furthest, "+cmpPts(od[far])+".");
+  }
+  const att=list.map(cmpAtten), aS=cmpSpan(att);
+  if(aS&&aS.range>=3){
+    const ys=list.map(b=>normName(((((b.recipe||{}).yeasts||[])[0])||{}).name||""));
+    const same=ys.every(y=>y&&y===ys[0]);
+    out.push((same?"Same yeast throughout, and apparent attenuation still spreads "
+                  :"Apparent attenuation spreads ")+
+      rnd(att[aS.lo],1)+"% to "+rnd(att[aS.hi],1)+"%.");
+  }
+  const pt=SE.map(s=>num(s.pitchTempF)||null), pS=cmpSpan(pt);
+  if(pS&&pS.range>=5)
+    out.push("Pitch temperature ranged "+cmpTmp(pt[pS.lo])+" to "+cmpTmp(pt[pS.hi])+".");
+  const ev=E.map(e=>(e&&e.evap!=null)?e.evap:null), eS=cmpSpan(ev);
+  if(eS&&eS.range>=0.25)
+    out.push("Boil-off ranged "+vOut(ev[eS.lo]).toFixed(2)+" to "+vOut(ev[eS.hi]).toFixed(2)+" "+vLbl()+" an hour.");
+  const bare=list.map((b,i)=>i).filter(i=>!(num(list[i].actualOG)>1));
+  if(bare.length&&bare.length<list.length)
+    out.push((bare.length===1?L[bare[0]]+" has":bare.map(i=>L[i]).join(", ")+" have")+
+      " no measured original gravity, so the efficiency rows are blank there.");
+  return out;
+}
+/* Two or more fermentations laid over each other. The brew days can be years apart, so
+   the axis is days from each batch's own first reading rather than a calendar. */
+function drawCompareChart(){
+  const host=document.getElementById("cmpchart"); if(!host) return;
+  const list=cmpList(), series=[];
+  list.forEach((b,i)=>{
+    const pts=(b.readings||[]).filter(r=>r.date&&num(r.sg)>0).sort((x,y)=>x.date.localeCompare(y.date));
+    if(pts.length<2) return;
+    const t0=new Date(pts[0].date).getTime();
+    series.push({label:cmpLabel(b), color:cmpColor(i),
+      pts:pts.map(p=>({d:(new Date(p.date).getTime()-t0)/86400000, sg:num(p.sg)}))});
+  });
+  if(series.length<2){
+    host.innerHTML=`<p class="muted small" style="margin:0">${series.length
+      ?"Only one of these has two or more gravity readings, so there is nothing to lay over it."
+      :"None of these has two or more gravity readings yet."}</p>`;
+    return;
+  }
+  const W=560,H=200,P={l:50,r:16,t:14,b:30};
+  const maxD=Math.max(1,...series.map(s=>s.pts[s.pts.length-1].d));
+  const all=series.reduce((a,s)=>a.concat(s.pts.map(p=>p.sg)),[]);
+  const smin=Math.min.apply(null,all)-0.002, smax=Math.max.apply(null,all)+0.002;
+  const X=d=>P.l+(d/maxD)*(W-P.l-P.r);
+  const Y=v=>P.t+(smax-v)/(smax-smin||1)*(H-P.t-P.b);
+  const paths=series.map(s=>{
+    const dd=s.pts.map((p,i)=>(i?"L":"M")+X(p.d).toFixed(1)+" "+Y(p.sg).toFixed(1)).join(" ");
+    const dots=s.pts.map(p=>`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.sg).toFixed(1)}" r="2.5" fill="${s.color}"/>`).join("");
+    return `<path d="${dd}" fill="none" stroke="${s.color}" stroke-width="2"/>${dots}`;
+  }).join("");
+  host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:420px;display:block" role="img"
+      aria-label="Gravity over time for ${series.length} batches, counted from each one’s first reading">
+    <line x1="${P.l}" y1="${H-P.b}" x2="${W-P.r}" y2="${H-P.b}" stroke="var(--line-strong)"/>
+    <text x="4" y="${P.t+10}" font-size="10" fill="var(--muted)">${smax.toFixed(3)}</text>
+    <text x="4" y="${H-P.b}" font-size="10" fill="var(--muted)">${smin.toFixed(3)}</text>
+    ${paths}
+    <text x="${P.l}" y="${H-8}" font-size="10" fill="var(--muted)">day 0</text>
+    <text x="${W-P.r}" y="${H-8}" font-size="10" fill="var(--muted)" text-anchor="end">day ${Math.round(maxD)}</text>
+  </svg>
+  <div class="cmpkey">${series.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join("")}</div>
+  <div class="note">Gravity only, counted from each batch’s own first reading, since the brew days are months apart.</div>`;
+}
+function compareView(){
+  const list=cmpList();
+  if(list.length<2){ S.compare=false; S.cmpMode=true; return batchList(); }
+  const n=list.length, ref=list[0];
+  const groups=compareRows(list), notes=compareNotes(list);
+  const tpl=`132px repeat(${n}, minmax(92px,1fr))`, minw=132+n*92;
+  const head=`<div class="lbl hd"></div>`+list.map((b,i)=>
+    `<div class="val hd"><button class="btn btn-quiet btn-sm cmphead" data-cmpopen="${b.id}" style="padding:3px 5px;width:100%">
+       <span class="pip" style="background:${cmpColor(i)}"></span>${esc(cmpLabel(b))}
+       <small style="display:block;color:var(--muted);font-weight:400">${esc(b.name)}</small></button></div>`).join("");
+  const body=groups.map(g=>
+    `<div class="grp"><span>${esc(g.title)}</span></div>`+
+    g.rows.map(r=>{
+      const base=r.vals[0];
+      return `<div class="lbl">${esc(r.label)}</div>`+r.vals.map((v,i)=>{
+        if(v==null) return `<div class="val muted">–</div>`;
+        const d=(i>0&&typeof v==="number"&&typeof base==="number")?v-base:null;
+        const show=(d!=null&&Math.abs(d)>1e-9);
+        return `<div class="val"><b>${esc(r.fmt(v))}</b>${show?`<span class="d">${esc(r.dfmt(d))}</span>`:""}</div>`;
+      }).join("");
+    }).join("")).join("");
+  const diffs=list.slice(1).map(b=>{
+    let lines=[]; try{ lines=diffRecipes(ref.recipe,b.recipe); }catch(e){ lines=[]; }
+    return `<h3 class="subhead">${esc(cmpLabel(b))} against ${esc(cmpLabel(ref))}</h3>`+
+      (lines.length?`<ul class="small" style="margin:0;padding-left:18px;line-height:1.7">${
+        lines.map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`
+       :`<p class="muted small" style="margin:0">Nothing the diff reads is different — same bill, same mash, same equipment.</p>`);
+  }).join("");
+  return `<div class="panel"><div class="panel-head"><h2>Comparing ${n} batches</h2>
+      <span class="small muted">earliest first, and measured against ${esc(cmpLabel(ref))}</span>
+      <button class="btn btn-sm" data-act="cmp-close">Change selection</button>
+      <button class="btn btn-primary btn-sm" data-act="cmp-done">Done</button></div>
+    <div class="panel-body">
+      <div class="chartwrap"><div class="cmptbl" style="grid-template-columns:${tpl};min-width:${minw}px">${head}${body}</div></div>
+      <div class="note">${n>2?"The table scrolls sideways; the first column stays put. ":""}Tap a column head to open that batch. A row nothing was measured for is left out.</div>
+    </div></div>
+  <div class="panel"><div class="panel-head"><h2>Fermentation</h2>
+      <span class="small muted">gravity, from each batch’s first reading</span></div>
+    <div class="panel-body"><div class="chartwrap" id="cmpchart"></div></div></div>
+  ${notes.length?`<div class="panel"><div class="panel-head"><h2>What stands out</h2>
+      <span class="small muted">what the numbers do, not why</span></div>
+    <div class="panel-body"><ul class="small" style="margin:0;padding-left:18px;line-height:1.7">${
+      notes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+    <div class="note">Two figures moving together is worth noticing; which one moved the other is yours to judge.</div></div></div>`:""}
+  <div class="panel"><div class="panel-head"><h2>Recipe differences</h2>
+      <span class="small muted">each against ${esc(cmpLabel(ref))}</span></div>
+    <div class="panel-body">${diffs}</div></div>
+  <div class="actionbar"><button class="btn" data-act="cmp-close">Change selection</button>
+    <button class="btn btn-primary" data-act="cmp-done">Done</button></div>`;
+}
+
 /* ---------- inventory ---------- */
 function inventoryView(){
   const q=normName(S.invQ||"");
@@ -2705,7 +2968,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.19.0";
+const APP_VERSION="3.20.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -3374,7 +3637,7 @@ function tGoto(i){
 
 /* ========================= events ========================= */
 document.getElementById("tabs").addEventListener("click",e=>{
-  const b=e.target.closest("[data-tab]"); if(!b) return; nav(()=>{S.tab=b.dataset.tab;});});
+  const b=e.target.closest("[data-tab]"); if(!b) return; nav(()=>{S.tab=b.dataset.tab; S.compare=false; S.cmpMode=false;});});
 document.getElementById("errbar").addEventListener("click",function(){ this.hidden=true; });
 window.addEventListener("error",ev=>showErr("the page",ev.error||ev.message));
 window.addEventListener("unhandledrejection",ev=>showErr("a background task",ev.reason));
@@ -3384,7 +3647,7 @@ document.getElementById("scrim").addEventListener("click",()=>menu(false));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") menu(false); });
 document.getElementById("drawer").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b) return;
-  if(b.dataset.tab){ menu(false); nav(()=>{S.tab=b.dataset.tab; S.timerOpen=false; S.recipeView="read";}); return; }
+  if(b.dataset.tab){ menu(false); nav(()=>{S.tab=b.dataset.tab; S.timerOpen=false; S.recipeView="read"; S.compare=false; S.cmpMode=false;}); return; }
   if(b.dataset.act==="d-update"){ forceUpdate(); return; }
   if(b.dataset.th){ S.settings.theme=b.dataset.th; save("settings"); paintChrome(); return; }
   if(b.dataset.u2){ S.settings.units=b.dataset.u2; save("settings"); menu(false); render(); return; }
@@ -3510,6 +3773,18 @@ function appClick(e){
   const r=activeRecipe(), b=curB(), base=cur(), K=activeKey();
   if(t.dataset.open){nav(()=>{S.openRecipe=t.dataset.open;S.recipeView="read";});return;}
   if(t.dataset.openb){nav(()=>{S.openBatch=t.dataset.openb;});return;}
+  if(t.dataset.act==="cmp-mode"){ nav(()=>{ S.cmpMode=!S.cmpMode; S.cmpSel=[]; }); return; }
+  if(t.dataset.cmpb){ S.cmpSel=S.cmpSel||[];
+    const i=S.cmpSel.indexOf(t.dataset.cmpb);
+    if(i>-1) S.cmpSel.splice(i,1);
+    else if(S.cmpSel.length>=CMP_MAX){ flash("Six is as many as the table stays readable with."); return; }
+    else S.cmpSel.push(t.dataset.cmpb);
+    navKeep(); return; }
+  if(t.dataset.act==="cmp-clear"){ S.cmpSel=[]; navKeep(); return; }
+  if(t.dataset.act==="cmp-go"){ nav(()=>{ S.compare=true; S.cmpMode=false; S.openBatch=null; }); return; }
+  if(t.dataset.act==="cmp-close"){ nav(()=>{ S.compare=false; S.cmpMode=true; }); return; }
+  if(t.dataset.act==="cmp-done"){ nav(()=>{ S.compare=false; S.cmpMode=false; S.cmpSel=[]; }); return; }
+  if(t.dataset.cmpopen){ nav(()=>{ S.compare=false; S.cmpMode=false; S.openBatch=t.dataset.cmpopen; }); return; }
   if(t.dataset.rm&&r){const[k,id]=t.dataset.rm.split(":");const key={f:"fermentables",h:"hops",y:"yeasts"}[k];
     r[key]=r[key].filter(x=>x.id!==id);save(K);
     setTbl("tbl-"+k,{f:fermTable,h:hopTable,y:yeastTable}[k](r)); if(document.getElementById("tbl-bill")) render();refreshStats();return;}
