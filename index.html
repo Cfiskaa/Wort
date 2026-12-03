@@ -531,6 +531,23 @@ function loadLocal(){
   S.batches=(S.batches||[]).map(migrateBatch);
   if(!S.equipProfiles.length){ S.equipProfiles=EQ_SEED.map(p=>Object.assign({id:uid()},p)); save("equipProfiles"); }
   if(!S.mashProfiles.length){ S.mashProfiles=MASH_SEED.map(p=>Object.assign({id:uid()},JSON.parse(JSON.stringify(p)))); save("mashProfiles"); }
+  seedBiab();
+}
+/* The brew-in-a-bag profiles arrived in 3.21.0, long after most shelves were stocked,
+   and the seeds above only fire on an empty one. Hand them out once to everybody else.
+   The mark is set first, so deleting them afterwards makes them stay gone. */
+function seedBiab(){
+  try{ if(localStorage.getItem(LS+"seed:biab")) return; localStorage.setItem(LS+"seed:biab","1"); }
+  catch(e){ return; }
+  const has=(list,n)=>(list||[]).some(p=>normName(p.name)===normName(n));
+  const em=EQ_SEED.find(p=>/\bBIAB\b/i.test(p.name));
+  if(em&&!has(S.equipProfiles,em.name)){
+    S.equipProfiles.push(Object.assign({id:uid()},JSON.parse(JSON.stringify(em)))); save("equipProfiles"); }
+  const mm=MASH_SEED.find(p=>p.waterMode==="full");
+  if(mm&&!has(S.mashProfiles,mm.name)){
+    const c=Object.assign({id:uid()},JSON.parse(JSON.stringify(mm)));
+    c.steps=(c.steps||[]).map(x=>Object.assign({},x,{id:uid()}));
+    S.mashProfiles.push(c); save("mashProfiles"); }
 }
 function migrateBatch(b){
   if(Object.isFrozen(b)||Object.isFrozen(b.recipe||{})) b=JSON.parse(JSON.stringify(b));
@@ -3017,7 +3034,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.21.0";
+const APP_VERSION="3.21.1";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
