@@ -327,7 +327,7 @@ const EQ_SEED=[
   {name:"5 gal extract, partial boil",batchGal:5,boilMin:60,evapGalHr:0.6,trubGal:0.3,deadspaceGal:0,effPct:100,hopUtilPct:90,grainAbsorb:0.12}
 ];
 const MASH_TYPES=["Infusion","Temperature","Decoction","Batch sparge"];
-const MASH_DEFAULT=()=>({name:"Single infusion, medium body",grainTempF:68,tunTempF:68,spargeTempF:168,thickQtLb:1.33,infuseTempF:212,
+const MASH_DEFAULT=()=>({name:"Single infusion, medium body",grainTempF:68,tunTempF:68,spargeTempF:168,thickQtLb:1.33,infuseTempF:212,waterMode:"thickness",
   steps:[{id:uid(),name:"Saccharification",type:"Infusion",tempF:152,timeMin:60,rampMin:0}]});
 const MASH_SEED=[
   MASH_DEFAULT(),
@@ -343,20 +343,26 @@ const MASH_SEED=[
     steps:[{id:uid(),name:"Ferulic acid rest",type:"Infusion",tempF:111,timeMin:15,rampMin:0},
            {id:uid(),name:"Protein rest",type:"Infusion",tempF:122,timeMin:15,rampMin:0},
            {id:uid(),name:"Saccharification",type:"Infusion",tempF:152,timeMin:45,rampMin:0},
-           {id:uid(),name:"Mash out",type:"Temperature",tempF:168,timeMin:10,rampMin:8}]}
+           {id:uid(),name:"Mash out",type:"Temperature",tempF:168,timeMin:10,rampMin:8}]},
+  {name:"BIAB, full volume",waterMode:"full",grainTempF:68,tunTempF:68,spargeTempF:168,thickQtLb:1.33,infuseTempF:212,
+    steps:[{id:uid(),name:"Saccharification",type:"Infusion",tempF:152,timeMin:60,rampMin:0}]}
 ];
 const BLANK=()=>({id:uid(),name:"Untitled recipe",style:"",type:"All grain",brewer:"",carbVols:2.4,locked:false,
   equipment:EQ_DEFAULT(),mash:MASH_DEFAULT(),fermentables:[],hops:[],yeasts:[],miscs:[],notes:"",created:Date.now()});
 
 /* ========================= calculations ========================= */
-function mashPlan(r,grainLb){
-  const m=r.mash||MASH_DEFAULT(), out=[];
+function mashPlan(r,grainLb,preGal){
+  const m=r.mash||MASH_DEFAULT(), eq=r.equipment||EQ_DEFAULT(), out=[];
+  /* Full volume (brew in a bag): the strike is everything the boil needs plus what the
+     grain and the tun keep back, so thickness is ignored and no sparge is left over. */
+  const full = m.waterMode==="full" && grainLb>0 && num(preGal)>0;
+  const fullQt = full ? (num(preGal)+grainLb*num(eq.grainAbsorb||0.12)+num(eq.deadspaceGal))*4 : 0;
   let waterQt=0, cur=num(m.grainTempF), G=grainLb, Tw=num(m.infuseTempF)||212;
   (m.steps||[]).forEach((st,i)=>{
     const T2=num(st.tempF); let infuseQt=0, note="", waterF=0, isSparge=false;
     if(st.type==="Infusion"){
       if(i===0||waterQt===0){
-        infuseQt = G*(num(m.thickQtLb)||1.33);
+        infuseQt = full ? fullQt : G*(num(m.thickQtLb)||1.33);
         /* Grain and the tun both take heat out of the strike water. The tun's share is
            its water-equivalent heat capacity, which is zero until the profile sets one. */
         const tunQt=num((r.equipment||{}).tunThermalQt);
@@ -366,6 +372,11 @@ function mashPlan(r,grainLb){
           : T2;
         waterF = strike;
         note = G>0 ? `strike at ${tOut(strike)} ${tLbl()}` : "no mashable grain";
+      } else if(full){
+        /* The tun is already at full volume, so a later step is heat, not water.
+           Infusing here would push past the boil volume and dilute the beer. */
+        infuseQt = 0;
+        note = `direct heat — the mash already holds the full volume`;
       } else if(T2<=cur){
         /* Hot water cannot cool a mash. Without this the heat balance returns a
            negative volume and quietly takes water back out of the tun. */
@@ -382,7 +393,8 @@ function mashPlan(r,grainLb){
       /* Volume comes from what the kettle still needs, so it is filled in by calc once
          the runoff is known. */
       isSparge=true;
-      note="rinse — volume set by what the boil still needs";
+      note=full?"no sparge — the mash already holds the full volume"
+               :"rinse — volume set by what the boil still needs";
       waterF=num(m.spargeTempF)||168;
     } else if(st.type==="Decoction"){
       const pull = (T2>cur && 212>cur) ? (T2-cur)/(212-cur)*(waterQt+0.2*G) : 0;
@@ -393,7 +405,7 @@ function mashPlan(r,grainLb){
     if(!isSparge){ waterQt += infuseQt; cur = T2; }
     out.push({step:st, infuseQt, note, waterF, isSparge, totalQt:waterQt});
   });
-  return {rows:out, mashWaterQt:waterQt};
+  return {rows:out, mashWaterQt:waterQt, full};
 }
 function hltRows(r,c){
   const m=r.mash||MASH_DEFAULT(), rows=[];
@@ -418,6 +430,28 @@ function hltTable(r,c){
         <td class="num" data-l="${vLbl()}" style="font-weight:600">${vOut(tot)}</td><td></td>${loss?"<td></td>":""}</tr></tbody></table>`
     + (loss?`<div class="note">Allowing ${rnd(isMetric()?loss*5/9:loss,1)} ${isMetric()?"°C":"°F"} lost between the hot liquor tank and the mash tun. Preheating the tun absorbs part of that; raise the figure in winter.</div>`
           :`<div class="note">Set a hot liquor tank loss on the equipment profile and this will also tell you what to heat the tank to.</div>`);
+}
+/* What the two water plans mean, in words, from the ? on the mash schedule. */
+function waterHelp(){
+  const dlg=document.getElementById("dlg");
+  document.getElementById("dlg-body").innerHTML=`
+    <h2>How the mash water is worked out</h2>
+    <p class="small muted" style="margin:8px 0 14px">Two ways, set by <b>Water</b> on the mash schedule.</p>
+    <p class="small" style="margin:0 0 12px"><b>By thickness, then sparge.</b> The classic three-vessel way.
+      Thickness in ${isMetric()?"L/kg":"qt/lb"} sets the strike volume, and whatever the boil still needs
+      after the first runnings is drawn off as sparge water.</p>
+    <p class="small" style="margin:0 0 12px"><b>Full volume, no sparge.</b> Brew in a bag. The strike is
+      everything at once \u2014 the pre-boil volume the kettle needs, plus what the grain soaks up, plus
+      anything the tun keeps back. Nothing is left to rinse, so the sparge comes out as zero and drops off
+      the water plan and the brew-day timer. Thickness is ignored, because the figure that gives a full
+      volume changes with every grain bill and there is no fixed number worth keeping.</p>
+    <p class="small" style="margin:0 0 12px">On full volume a later infusion step adds no water \u2014 the tun
+      is already full \u2014 so those steps become direct heat.</p>
+    <p class="small" style="margin:0 0 16px">The rest comes from the equipment profile: grain absorption
+      (0.08 ${vLbl()}/${wLbl()} for a squeezed bag, 0.12 for a drained tun), lauter deadspace (zero for a bag),
+      and mash tun capacity \u2014 worth setting to your kettle so the fit check warns you before brew day does.</p>
+    <div class="inline"><button class="btn fix" data-act="water-help-close" style="min-height:44px;padding:0 16px">Close</button></div>`;
+  if(!dlg.open) dlg.showModal();
 }
 function calc(r){
   const eq=r.equipment||EQ_DEFAULT();
@@ -462,7 +496,7 @@ function calc(r){
   const dp=grainLb>0?dpSum/grainLb:0;
   const hopLossGal=boilOz*num(eq.hopAbsorbGalOz);
   const grainDispGal=grainLb*0.078125; /* 0.3125 qt per lb */
-  const mp=mashPlan(r,grainLb);
+  const mp=mashPlan(r,grainLb,pre);
   const mashGal=mp.mashWaterQt/4;
   const absorbGal=grainLb*num(eq.grainAbsorb||0.12);
   const runoff=Math.max(0,mashGal-absorbGal-num(eq.deadspaceGal));
@@ -472,7 +506,7 @@ function calc(r){
   const tunGal=num(eq.tunGal), tunFillGal=mashGal+grainDispGal;
   return {og,fg,abv,ibu,srm:isFinite(srm)?srm:0,preG,pre,post,batch,bu:og>1?ibu/((og-1)*1000):0,
     cal:Math.max(0,calAl+calCarb),hopIbu,grainLb,mashGal,absorbGal,runoff,sparge,mp,totalWater:mashGal+sparge,
-    dp,boilOz,dryOz,hopLossGal,grainDispGal,tunGal,tunFillGal,hasSpargeStep,hltLossF:num(eq.hltLossF),
+    dp,boilOz,dryOz,hopLossGal,grainDispGal,tunGal,tunFillGal,hasSpargeStep,fullWater:!!mp.full,hltLossF:num(eq.hltLossF),
     tunOK: tunGal>0 ? tunFillGal<=tunGal : null};
 }
 
@@ -1083,20 +1117,26 @@ function recipeSection(r,key){
       <button class="btn btn-sm" data-act="add-x">Add</button></div>
       <div class="panel-body tablewrap" id="tbl-x">${miscTable(r)}</div></div>`;
   if(key==="mash"){
+    const fullW=(m.waterMode==="full");
     const mOpts=`<option value="">Load mash profile…</option>`+S.mashProfiles.map(p=>
       `<option value="${p.id}">${esc(p.name)}</option>`).join("");
     return `<div class="panel"><div class="panel-head"><h2>Mash schedule</h2>
       <select data-loadmash style="max-width:220px">${mOpts}</select>
       <button class="btn btn-sm" data-act="save-mash">Save as profile</button>
-      <button class="btn btn-sm" data-act="add-step">Add step</button></div>
+      <button class="btn btn-sm" data-act="add-step">Add step</button>
+      <button class="btn btn-quiet btn-sm" data-act="water-help" title="How the mash water is worked out">?</button></div>
       <div class="panel-body">
         <label class="fld" style="margin-bottom:10px"><span>Schedule name here</span><input data-m="name" value="${esc(m.name)}"></label>
         <div class="cols">
+          <label class="fld"><span>Water</span><select data-m="waterMode">
+            <option value="thickness"${fullW?"":" selected"}>By thickness, then sparge</option>
+            <option value="full"${fullW?" selected":""}>Full volume, no sparge</option></select></label>
           <label class="fld"><span>Grain temp (${tLbl()})</span><input type="number" step="1" data-m="grainTempF" data-conv="t" value="${tOut(m.grainTempF)}"></label>
           <label class="fld"><span>Mash tun temp (${tLbl()})</span><input type="number" step="1" data-m="tunTempF" data-conv="t" value="${tOut(m.tunTempF===undefined?68:m.tunTempF)}"></label>
-          <label class="fld"><span>Thickness (${isMetric()?"L/kg":"qt/lb"})</span><input type="number" step="0.05" data-m="thickQtLb" data-conv="thick" value="${thickOut(m.thickQtLb)}"></label>
-          <label class="fld"><span>Sparge temp (${tLbl()})</span><input type="number" step="1" data-m="spargeTempF" data-conv="t" value="${tOut(m.spargeTempF)}"></label>
+          <label class="fld"><span>Thickness (${isMetric()?"L/kg":"qt/lb"})</span><input type="number" step="0.05" data-m="thickQtLb" data-conv="thick" value="${thickOut(m.thickQtLb)}"${fullW?" disabled":""}></label>
+          <label class="fld"><span>Sparge temp (${tLbl()})</span><input type="number" step="1" data-m="spargeTempF" data-conv="t" value="${tOut(m.spargeTempF)}"${fullW?" disabled":""}></label>
         </div>
+        ${fullW?`<div class="note">Full volume — the strike is worked out from what the boil needs plus what the grain keeps back. Thickness and sparge temperature are not used.</div>`:""}
         <div class="tablewrap" style="margin-top:12px" id="tbl-m">${mashTable(r)}</div>
         <h3 class="subhead">Hot liquor tank</h3>
         <div class="tablewrap" id="hlt"></div>
@@ -1162,11 +1202,12 @@ function recipeOverview(r){
           <h3 class="subhead">Hot liquor tank</h3>
           <div class="tablewrap">${hltTable(r,c)}</div>
           <div style="margin-top:10px">
-          ${sumRow("Mash water",vOut(c.mashGal)+" "+vLbl())}
+          ${sumRow("Mash water"+(c.fullWater?" (full volume)":""),vOut(c.mashGal)+" "+vLbl())}
           ${sumRow("\u2212 Grain absorption",vOut(c.absorbGal)+" "+vLbl(),true)}
           ${sumRow("\u2212 Tun deadspace",vOut(num(eq.deadspaceGal))+" "+vLbl(),true)}
           ${sumRow("First runnings",vOut(c.runoff)+" "+vLbl())}
-          ${sumRow("Sparge at "+tOut(m.spargeTempF)+" "+tLbl(),vOut(c.sparge)+" "+vLbl())}
+          ${c.fullWater?sumRow("Sparge","none \u2014 the mash holds the full volume",true)
+            :sumRow("Sparge at "+tOut(m.spargeTempF)+" "+tLbl(),vOut(c.sparge)+" "+vLbl())}
           ${sumRow("Total water",vOut(c.totalWater)+" "+vLbl())}
           ${sumRow("Yeast",(r.yeasts||[]).map(y=>esc(y.name)+" ("+rnd(y.atten,0)+"%)").join(", ")||"none",!(r.yeasts||[]).length)}
           </div></div></div>`
@@ -1401,11 +1442,12 @@ function refreshStats(){
   if(hl) hl.innerHTML=hltTable(r,c);
   const mk=document.getElementById("mashkv");
   if(mk) mk.innerHTML = c.grainLb>0 ? `
-    <dt>Mash water</dt><dd>${vOut(c.mashGal)} ${vLbl()}</dd>
+    <dt>Mash water${c.fullWater?" (full volume)":""}</dt><dd>${vOut(c.mashGal)} ${vLbl()}</dd>
     <dt>\u2212 Grain absorption</dt><dd>${vOut(c.absorbGal)} ${vLbl()}</dd>
     <dt>\u2212 Tun deadspace</dt><dd>${vOut(num((r.equipment||{}).deadspaceGal))} ${vLbl()}</dd>
     <dt>First runnings</dt><dd>${vOut(c.runoff)} ${vLbl()}</dd>
-    <dt>${c.hasSpargeStep?"Batch sparge":"Sparge"} at ${tOut((r.mash||{}).spargeTempF)} ${tLbl()}</dt><dd>${vOut(c.sparge)} ${vLbl()}</dd>
+    ${c.fullWater?`<dt>Sparge</dt><dd class="muted">none \u2014 the mash holds the full volume</dd>`
+      :`<dt>${c.hasSpargeStep?"Batch sparge":"Sparge"} at ${tOut((r.mash||{}).spargeTempF)} ${tLbl()}</dt><dd>${vOut(c.sparge)} ${vLbl()}</dd>`}
     <dt>Total water</dt><dd>${vOut(c.totalWater)} ${vLbl()}</dd>` :
     `<dt>Mash water</dt><dd class="muted">add mashable grain first</dd>`;
   const sh=document.getElementById("shop"); if(sh) sh.innerHTML=shortfall(r);
@@ -1482,9 +1524,10 @@ function equipBody(p){
     </div></div>`;
 }
 function mashBody(p){
-  const f=(k,label,conv,step)=>`<label class="fld"><span>${label}</span>
+  const pFull=(p.waterMode==="full");
+  const f=(k,label,conv,step,dis)=>`<label class="fld"><span>${label}</span>
     <input type="number" step="${step||"1"}" data-mp="${p.id}:${k}"${conv?` data-conv="${conv}"`:""}
-      value="${conv==="t"?tOut(num(p[k])):conv==="thick"?thickOut(num(p[k])):num(p[k])}"></label>`;
+      value="${conv==="t"?tOut(num(p[k])):conv==="thick"?thickOut(num(p[k])):num(p[k])}"${dis?" disabled":""}></label>`;
   const steps=(p.steps||[]).map(st=>`<tr class="row">
       <td><input data-mps="${p.id}:${st.id}:name" value="${esc(st.name||"")}"></td>
       <td data-l="Type" style="width:116px"><select data-mps="${p.id}:${st.id}:type">${MASH_TYPES.map(t=>
@@ -1496,11 +1539,15 @@ function mashBody(p){
   return `<div class="panel-body">
     <label class="fld" style="margin-bottom:10px"><span>Name</span><input data-mp="${p.id}:name" value="${esc(p.name)}"></label>
     <div class="cols">
+      <label class="fld"><span>Water</span><select data-mp="${p.id}:waterMode">
+        <option value="thickness"${pFull?"":" selected"}>By thickness, then sparge</option>
+        <option value="full"${pFull?" selected":""}>Full volume, no sparge</option></select></label>
       ${f("grainTempF","Grain temp ("+tLbl()+")","t")}
       ${f("tunTempF","Mash tun temp ("+tLbl()+")","t")}
-      ${f("thickQtLb","Thickness ("+(isMetric()?"L/kg":"qt/lb")+")","thick","0.05")}
-      ${f("spargeTempF","Sparge temp ("+tLbl()+")","t")}
+      ${f("thickQtLb","Thickness ("+(isMetric()?"L/kg":"qt/lb")+")","thick","0.05",pFull)}
+      ${f("spargeTempF","Sparge temp ("+tLbl()+")","t",null,pFull)}
     </div>
+    ${pFull?`<div class="note">Full volume — the strike is worked out from what the boil needs plus what the grain keeps back. Thickness and sparge temperature are not used.</div>`:""}
     <h3 class="subhead">Steps</h3>
     <div class="tablewrap">${steps?`<table class="itbl"><thead><tr><th>Step</th><th>Type</th>
       <th class="num">${tLbl()}</th><th class="num">min</th><th class="num">ramp</th><th></th></tr></thead>
@@ -1515,7 +1562,8 @@ function profilesView(){
     || `<div class="panel"><div class="empty"><p>No equipment profiles.</p></div></div>`;
   const mp=S.mashProfiles.map(p=>`<div class="panel">
       ${pfHead(p.id,p.name||"Untitled",
-        (p.steps||[]).map(x=>`${tOut(num(x.tempF))}\u00b0 / ${num(x.timeMin)}m`).join(" \u2192 ")+` \u00b7 ${thickOut(num(p.thickQtLb))} ${isMetric()?"L/kg":"qt/lb"}`,"mp")}
+        (p.steps||[]).map(x=>`${tOut(num(x.tempF))}\u00b0 / ${num(x.timeMin)}m`).join(" \u2192 ")+
+        (p.waterMode==="full"?" \u00b7 full volume":` \u00b7 ${thickOut(num(p.thickQtLb))} ${isMetric()?"L/kg":"qt/lb"}`),"mp")}
       ${(S.pfOpen||{})[p.id]?mashBody(p):""}</div>`).join("")
     || `<div class="panel"><div class="empty"><p>No mash profiles.</p></div></div>`;
   return `<div class="panel"><div class="panel-head"><h2>Equipment profiles</h2>
@@ -1854,9 +1902,10 @@ const DIFF_EQ={batchGal:["Batch size","v"],boilMin:["Boil time","min"],evapGalHr
   trubGal:["Trub and chiller loss","v"],deadspaceGal:["Lauter deadspace","v"],effPct:["Efficiency","%"],
   hopUtilPct:["Hop utilisation","%"],grainAbsorb:["Grain absorption",""],hopAbsorbGalOz:["Hop absorption",""],
   tunGal:["Tun capacity","v"],hltLossF:["HLT to tun loss","dt"],tunThermalQt:["Tun heat capacity","qt"],name:["Equipment profile","s"]};
-const DIFF_MASH={grainTempF:["Grain temperature","t"],tunTempF:["Tun temperature","t"],spargeTempF:["Sparge temperature","t"],
+const DIFF_MASH={waterMode:["Water plan","mode"],grainTempF:["Grain temperature","t"],tunTempF:["Tun temperature","t"],spargeTempF:["Sparge temperature","t"],
   thickQtLb:["Mash thickness",""],infuseTempF:["Infusion water","t"],name:["Mash profile","s"]};
 function fmtVal(v,u){
+  if(u==="mode") return v==="full"?"full volume, no sparge":"by thickness, then sparge";
   if(u==="s") return "\u201c"+String(v||"\u2014")+"\u201d";
   if(v===""||v==null) return "\u2014";
   if(u==="v") return vOut(num(v))+" "+vLbl();
@@ -2968,7 +3017,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.20.0";
+const APP_VERSION="3.21.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -3668,6 +3717,7 @@ dlgEl.addEventListener("click",e=>{
     if(S.splitDraw) S.splitDraw(); return; }
   if(t.dataset.picked!==undefined){ applyPick(+t.dataset.picked); return; }
   if(a==="pick-cancel"){ PICK_AT=null; dlgEl.close(); return; }
+  if(a==="water-help-close"){ dlgEl.close(); return; }
   if(a==="rs-cancel"){ PENDING_BACKUP=null; dlgEl.close(); return; }
   if(a==="rs-merge"||a==="rs-replace"){
     const doc=PENDING_BACKUP; PENDING_BACKUP=null; dlgEl.close();
@@ -3973,6 +4023,7 @@ function appClick(e){
     save(K);setTbl("tbl-m",mashTable(r));refreshStats();}
   else if(a==="save-eq"&&r){const p=Object.assign({id:uid()},JSON.parse(JSON.stringify(r.equipment)));
     S.equipProfiles.push(p);save("equipProfiles");flash("Equipment profile saved.");}
+  else if(a==="water-help"){ waterHelp(); }
   else if(a==="save-mash"&&r){const p=Object.assign({id:uid()},JSON.parse(JSON.stringify(r.mash)));
     S.mashProfiles.push(p);save("mashProfiles");flash("Mash profile saved.");}
   else if(a==="new-eq"){S.equipProfiles.push(Object.assign({id:uid()},EQ_DEFAULT(),{name:"New equipment profile"}));save("equipProfiles");render();}
@@ -4059,7 +4110,8 @@ app.addEventListener("input",e=>{
   if(el.dataset.e&&r){ const k=el.dataset.e;
     r.equipment[k]=(el.type==="number")?conv(el,num(el.value)):el.value; save(K); refreshStats(); return; }
   if(el.dataset.m&&r){ const k=el.dataset.m;
-    r.mash[k]=(el.type==="number")?conv(el,num(el.value)):el.value; save(K); refreshStats(); return; }
+    r.mash[k]=(el.type==="number")?conv(el,num(el.value)):el.value; save(K);
+    if(k==="waterMode") render(); else refreshStats(); return; }
   if(el.dataset.x&&r){ const[id,f]=el.dataset.x.split(":");
     const x=r.miscs.find(z=>z.id===id); if(!x) return;
     if(f==="name"){ x.name=el.value;
@@ -4106,7 +4158,8 @@ app.addEventListener("input",e=>{
   if(el.dataset.ep){ const[id,f]=el.dataset.ep.split(":"); const p=S.equipProfiles.find(x=>x.id===id); if(!p) return;
     p[f]=(el.type==="number")?conv(el,num(el.value)):el.value; save("equipProfiles"); return; }
   if(el.dataset.mp){ const[id,f]=el.dataset.mp.split(":"); const p=S.mashProfiles.find(x=>x.id===id); if(!p) return;
-    p[f]=(el.type==="number")?conv(el,num(el.value)):el.value; save("mashProfiles"); return; }
+    p[f]=(el.type==="number")?conv(el,num(el.value)):el.value; save("mashProfiles");
+    if(f==="waterMode") render(); return; }
   if(el.dataset.mps){ const[pid,sid,f]=el.dataset.mps.split(":");
     const p=S.mashProfiles.find(x=>x.id===pid); if(!p) return;
     const st=(p.steps||[]).find(x=>x.id===sid); if(!st) return;
