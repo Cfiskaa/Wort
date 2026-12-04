@@ -464,7 +464,16 @@ function calc(r){
     const lb=num(f.lb); pts+=num(f.ppg)*lb*(f.kind==="grain"?eff:1);
     mcu+=lb*num(f.lovibond); if(f.kind==="grain") grainLb+=lb;
   });
-  const og=1+pts/post/1000, preG=1+pts/pre/1000;
+  /* effPct is brewhouse efficiency: the share of the grain's sugar that reaches the
+     fermenter, which is what BeerSmith's "BH Efficiency" means and what every figure
+     imported from it was measured on. So pts is the sugar in the fermenter, and OG is
+     that over the batch volume. Trub and chiller loss carries wort away at the gravity
+     it already has, so the kettle held more sugar in the same proportion -- scale back
+     up by post/batch to get what was in the kettle, which is what the pre-boil reading
+     is taken from. Gravity at the end of the boil and gravity into the fermenter are
+     the same number; only the volume differs. */
+  const ptsKettle=pts*post/batch;
+  const og=1+pts/batch/1000, preG=1+ptsKettle/pre/1000;
   const srm=1.4922*Math.pow(mcu/post,0.6859);
   const gBoil=(preG+og)/2, bigness=1.65*Math.pow(0.000125,gBoil-1);
   const hopFactor=(num(eq.hopUtilPct)||100)/100;
@@ -1609,7 +1618,7 @@ function solveOG(r,target){
   if((S.balMode||"spread")==="base"){
     const eq=r.equipment||EQ_DEFAULT(), eff=(num(eq.effPct)||72)/100;
     const f=biggest(list,x=>num(x.lb));
-    const per=num(f.ppg)*(f.kind==="grain"?eff:1)/c.post/1000;
+    const per=num(f.ppg)*(f.kind==="grain"?eff:1)/c.batch/1000;
     if(per<=0) return;
     const lb=num(f.lb)+(want-cur)/per;
     if(lb<0.01) return;
@@ -3034,7 +3043,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.21.1";
+const APP_VERSION="3.22.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -3555,8 +3564,8 @@ function paintSession(){
    +(s2.og>1?row("OG, corrected",`${s2.og.toFixed(3)}${s2.ogDelta!=null?` <span class="muted">(${sgn(s2.ogDelta)} pts)</span>`:""}`):"")
    +(s2.volDelta!=null?row("Pre-boil volume",`${vOut(s2.preGal)} ${vLbl()} <span class="muted">(${(s2.volDelta>=0?"+":"")+rnd(vOut(s2.volDelta),2)})</span>`):"")
    +(s2.mashEff!=null?row("Mash efficiency",`<b>${s2.mashEff.toFixed(1)}%</b> <span class="muted">into the kettle</span>`):"")
-   +(s2.kettleEff!=null?row("Kettle efficiency",`<b>${s2.kettleEff.toFixed(1)}%</b> <span class="muted">(recipe uses ${rnd(num(eq.effPct),1)}%)</span>`):"")
-   +(s2.bhEff!=null?row("Brewhouse efficiency",`<b>${s2.bhEff.toFixed(1)}%</b> <span class="muted">into the fermenter</span>`):"")
+   +(s2.kettleEff!=null?row("Kettle efficiency",`<b>${s2.kettleEff.toFixed(1)}%</b> <span class="muted">at post-boil volume</span>`):"")
+   +(s2.bhEff!=null?row("Brewhouse efficiency",`<b>${s2.bhEff.toFixed(1)}%</b> <span class="muted">into the fermenter \u00b7 recipe uses ${rnd(num(eq.effPct),1)}%</span>`):"")
    +(se2.bsEff?row("Efficiency on record",`${se2.bsEff}% <span class="muted">as imported</span>`):"")
    +(se2.primaryDays?row("Primary",`${se2.primaryDays} days at ${tOut(num(se2.primaryTempF))} ${tLbl()}`):"")
    +(se2.secondaryDays?row("Secondary",`${se2.secondaryDays} days at ${tOut(num(se2.secondaryTempF))} ${tLbl()}`):"")
@@ -3958,8 +3967,10 @@ function appClick(e){
     logToBatch(b,txt); inp.value=""; save("batches"); render(); }
   else if(a==="se-apply"&&b){
     const s2=sessionCalc(b), eq=b.recipe.equipment;
-    if(s2.kettleEff==null&&s2.evap==null){ flash("Record a gravity and the volumes first."); return; }
-    if(s2.kettleEff!=null) eq.effPct=rnd(s2.kettleEff,1);
+    if(s2.bhEff==null&&s2.evap==null){ flash("Record a gravity and the volumes first."); return; }
+    /* effPct is brewhouse, so brewhouse is what goes back into it -- writing the kettle
+       figure here would put a number on the wrong basis into the forecast. */
+    if(s2.bhEff!=null) eq.effPct=rnd(s2.bhEff,1);
     if(s2.evap!=null&&s2.evap>0) eq.evapGalHr=rnd(s2.evap,3);
     save("batches"); flash("Equipment updated from what you measured."); render(); }
   else if(a==="stock-take"&&b){

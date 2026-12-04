@@ -70,6 +70,70 @@ Right now: `localStorage`, on each device separately. The app also detects a
 claude.ai host and syncs there if present, but that path does nothing in the
 Capacitor or Tauri builds.
 
+## Undo
+
+Anything that can rewrite the library — restoring a backup either way, importing
+BeerXML or session data, removing empty recipes, merging duplicates — takes a snapshot
+first. Three are kept. The Sync tab offers **Put it back**, naming what it would undo
+and when.
+
+An undo is a change like any other: records it brings back have their tombstones
+lifted, records it removes gain one, and tombstones already standing are kept rather
+than reverted, so the other device is told what happened instead of quietly
+disagreeing.
+
+## How this is tested
+
+Sync, restore and undo interact through deletion markers, and reasoning about them one
+case at a time is how three bugs got shipped. There is now a fuzz harness: two
+simulated devices and a shared file, running random sequences of add, edit, delete,
+rename a base recipe, revise a base recipe, go offline, restore, replace, undo and
+sync — 200 sequences of 45 operations. Every run asserts that the two devices end up
+identical, names and recipe history included, that every batch carries its base
+recipe's current name, and that nothing deleted comes back unless a restore, an undo
+or a later edit deliberately re-asserted it.
+
+That harness found five real faults the hand-written tests had not: deletions tracked
+against the last sync rather than the last save, timestamps bumped on records that had
+not changed, undo adopting an old tombstone set wholesale, and — in 3.18.0 — two ways a
+batch deleted on one device could come back: a batch following a rename counted as a
+fresh edit, and a sync that renamed batches re-timed every record it had just received.
+
+## Sync (OneDrive)
+
+The Sync tab connects the app to a single JSON file in **OneDrive → Apps → Wort**,
+using the authorisation code flow with PKCE and the `Files.ReadWrite.AppFolder` scope —
+no client secret, and no access to anything the app did not create. Setup is one Azure
+app registration; the steps are printed on the Sync screen with your own redirect URI
+already filled in.
+
+It syncs on launch, whenever the app regains focus, when the network comes back, and a
+few seconds after any edit. Writes while offline stay local and go up on reconnection.
+
+**How merging works.** OneDrive stores a file, not a database, so the merge is the
+app's job. Every record carries the time it last changed; a deletion leaves a dated
+tombstone. Merging takes the newer of each pair by id and honours a tombstone newer
+than the record it refers to. Two devices can both work offline and neither loses a
+record the other added, and a device that has been asleep for a month cannot resurrect
+something deleted since.
+
+Merging is three-way and field by field. Alongside the local copy and the one in the
+file, the app keeps the copy as it stood at the last successful sync — the common
+ancestor. That is what lets it tell "I changed this" apart from "they did".
+
+Where only one side moved away from the ancestor, that side wins. Where both moved,
+objects merge key by key and lists of identified rows merge row by row. So two devices
+can work on the **same batch** at once: pre-boil figures typed on the laptop, gravity
+readings logged on the phone, a hop weight changed on one and a hop added on the other
+— all of it survives.
+
+The only thing that cannot be merged honestly is the same field given two different
+values. There the later save wins, because nothing else is defensible.
+
+---
+
+**The older note below is superseded by the section above.**
+
 **Getting one database across PC and Android is the next piece of work.** The seam
 is already in place — `save()`, `loadLocal()` and `connect()` in `index.html` are the
 only functions that touch storage, so a sync backend slots in behind them without
@@ -110,7 +174,131 @@ the fermentation log.
 
 Both sections import and export BeerXML independently.
 
+## Comparing batches
+
+Press **Compare** on the Batches screen and the cards grow checkboxes. Tick two or
+more, press **Compare**, and they are laid out side by side — up to six, which is as
+many columns as stay readable.
+
+Any two batches can be compared. They do not have to share a base recipe: a Blonde
+against an IPA tells you nothing about the beer but plenty about the brew day, and the
+app does not get in the way. Parts of a split are listed here too, so you can hold two
+halves of one wort against each other.
+
+Columns run **oldest first**, and the earliest brew day is the one everything else is
+measured against — the order a beer actually changed in. Each later column carries the
+difference from it underneath the figure: *1.048*, and below it *−4 pts*.
+
+Four things are shown.
+
+**The table.** Three groups: what each batch's own recipe predicts, what was measured,
+and the brew day itself — mash temperatures, pre-boil and post-boil volumes, pH, pitch
+temperature. Measured gravities are the temperature-corrected ones, so a sample taken
+at 120 °F compares honestly against one taken at 60 °F. A row nothing was measured for
+in any column is left out rather than drawn empty. Past two batches the table scrolls
+sideways and the labels stay put on the left. Tap a column head to open that batch.
+
+**The fermentation curves,** laid over each other. The x axis is days from each
+batch's own first reading rather than a calendar, since the brew days can be years
+apart — the point is which one finished faster, not which one happened first. A batch
+with fewer than two readings sits out of the chart but stays in the table.
+
+**What stands out.** A few plain sentences about what the numbers do when set beside
+each other: that mash in ran from 149 to 154 °F while final gravity ran 1.009 to 1.014,
+and that the coolest mash is the one that finished driest. It will not tell you the
+mash caused it. Two figures moving together is worth noticing and the inference is
+yours; the app is not in a position to know whether it was the mash, the yeast or the
+week the fermenter spent in a warm garage.
+
+**Recipe differences,** in the same plain lines the revision history uses — *Centennial:
+1 oz → 1.6 oz*, *Added fermentable: Crystal 40 0.5 lb* — each batch against the
+earliest.
+
+Nothing about a comparison is saved. It is built from the selection each time, writes
+nothing and syncs nothing; leaving the screen or changing tab clears it.
+
+## Recipe ID and renaming
+
+Every base recipe has a **Recipe ID**, set when the recipe is created and never
+changed afterwards — not by a rename, an edit, a sync or a restore. It is shown under
+the recipe's name on the overview and in the editor, and typing the first few
+characters of it into the library search finds that recipe. Batches point at their
+base by this ID, never by name.
+
+**Rename a base recipe and the batches brewed from it follow** when you press Save:
+`160528 - Centennial Blonde` becomes `160528 - Centennial Blonde Ale`, the date and
+anything else in the batch name left as it was. Split parts follow too
+(`… — Part A`). The Save message says how many batches moved.
+
+- A batch you named by hand — one whose name never contained the base name — keeps
+  its name. It still shows the new base name in its *from …* line.
+- A rename made on the other device reaches these batches in the same sync.
+- Nothing follows while you are still typing; a sync that fires mid-edit leaves the
+  batches alone until you save. A rename left unsaved is caught up on the next launch.
+- Every **earlier name** is kept with the date it stopped being used (see *History*
+  below), and the library search finds a recipe by any of them.
+
+Former names are also what lets a backup made **before** a rename line up with the
+recipe it came from, rather than landing beside it as a duplicate. Restoring a backup
+still lays its values over what is here, so an old backup brings the old name back
+with it; the ID and every batch's link to the recipe are unaffected, and the batches
+follow that name too.
+
+## History: revisions and earlier names
+
+Every base recipe has a **History** section on its overview.
+
+**Revisions.** When a base recipe is changed in a way that changes the beer — an
+ingredient added or removed, an amount, alpha acid, a hop time or use, the yeast, the
+equipment, the mash, the style, the method or the carbonation — and you save it, the
+new state is recorded as the next revision. The first time, the recipe as it was before
+becomes **Revision 1**, so there is always something to compare against. Renaming,
+editing notes or the brewer, and locking are not revisions.
+
+Leaving the recipe without pressing Save — switching tabs, closing the app — still
+records the revision, because the edits had already landed. A change made but not yet
+saved shows at the top of the list as *Changed since revision N*.
+
+Each revision shows its date, what the recipe was called then, and a one-line summary of
+the figures that moved:
+
+> **Revision 3** · Dec 1, 2026
+> OG 1.044 → 1.046 · IBU 51.67 → 50.80 · SRM 5.65 → 7.32
+
+**What changed** opens the full list, in plain lines:
+
+- Added fermentable: Crystal 40 0.5 lb
+- Centennial: 0.62 oz → 1.12 oz
+- Mash In: 154 °F → 150 °F
+
+**Copy to a new base recipe** takes any revision, old or current, and makes it a recipe
+of its own — new Recipe ID, unlocked, named *Kona Pale Ale Clone 5G (revision 1)*, with
+a line saying where it came from. The original and its history are not touched.
+
+**Earlier names** lists every name the recipe has had, newest first, with the date each
+one was replaced. Names carried over from 3.18.0 show *date not recorded*.
+
+History is only ever added to. Both devices' revisions survive a sync, even when both
+changed the recipe offline, and restoring an older backup cannot remove revisions or
+names recorded since — if the backup changes the recipe, that change is itself recorded
+as a revision.
+
 ## BeerXML
+
+BeerSmith's Session Data dialog is only partly exportable. These come across: measured
+OG and FG, measured ABV, its own efficiency figure, brewhouse efficiency, batch and
+boil size, the fermentation schedule, carbonation and what it was primed with, and the
+mash tun's temperature, weight and specific heat.
+
+These have no BeerXML tag and live only in BeerSmith's own `.bsmx`: measured batch
+size, measured pre-boil volume and gravity, post-mash gravity, end-of-runnings gravity,
+mash pH, sparge runoff pH. **Session data (.bsmx)** on the Batches screen reads them.
+
+It matches on the batch name, ignoring case and punctuation, and fills only blanks —
+anything already recorded is left alone. Volumes in that file are fluid ounces, and
+every figure carries a `_SET` flag: zero means BeerSmith is showing its own estimate
+rather than a measurement, and those are skipped. It reads session figures only; the
+recipe itself still comes from BeerXML.
 
 Importing into **Batches** also reads what BeerSmith recorded about the brew itself:
 measured OG and FG, its own efficiency figure, the fermentation schedule (primary and
@@ -129,6 +317,11 @@ Import from the **Base recipes** tab to stock the library; import from the
 **Import** reads BeerXML 1.0 — what BeerSmith, Brewer's Friend, Brewfather and
 BeerTools all export. It reads the recipe, fermentables, hops, yeast, equipment and
 mash steps, and converts from BeerXML's metric units.
+
+BeerSmith template entries, which carry unfilled placeholders like `$name` and
+`$notes`, are skipped rather than imported as empty recipes, and the import message
+says how many were left out. If some already slipped into the library, the Base recipes
+screen offers to remove any recipe with no ingredients and no notes.
 
 Two things to know:
 
@@ -202,6 +395,116 @@ The drawer offers **Dark**, **Light** and **Match system**. Earlier builds follo
 system setting with no way to override it, which meant a light desktop rendered a
 completely different-looking app.
 
+## The batch screen
+
+A batch has four sections: **Batch**, **Brew session**, **Fermentation**, **Notes**.
+The batch name sits above them, so it is on screen whichever one you are in, and on a
+narrow screen the top bar names the section you are looking at — the strip itself can
+scroll the active tab out of sight.
+
+**Batch** holds the **Bill**: fermentables, hops, miscellaneous and yeast in one list,
+in the order they go in. Collapsed, each ingredient is one line of plain text, as few words as it can carry —
+*2-Row · 9 lb · 90%*, *Magnum · 0.5 oz · 60m · 26 IBU*, *Citra · 2 oz · WP 20m*,
+*Irish Moss · 5 g · boil 15m*, *US-05 · 81% att*. No input boxes at all, so the list
+stays short and a stray touch cannot change a weight. Tap the line and it opens in
+place with every field, the name, and the button to remove it. The mash schedule is
+named in the heading above, beside the date and status.
+
+Numbers are shown to two decimal places throughout. A specific gravity is the one
+exception and keeps its third, since 1.05 and 1.052 are different beers.
+
+## Saving
+
+A recipe or batch tracks what it looked like when you opened it. Edits still land
+immediately, so nothing is lost to a closed tab, but a **Save** button appears as soon
+as anything differs and leaving asks: Cancel, Discard, or Save. Discarding puts back
+the copy you arrived with. **Mash** and
+**Equipment** have moved off this tab, to their own tab and to Brew session.
+
+Each row also has a library button. It opens a searchable list rather than a datalist,
+because the arrow a datalist draws on Android opens nothing when tapped. Choosing from
+it fills in the figures: alpha acid for a hop, PPG and colour for a malt, the whole
+set for a misc item. Target gravity is shown read-only, since it comes
+from the recipe; measured OG and FG are shown here but edited in Brew session.
+
+**Brew session** opens with the log box, so a note takes one tap on a phone. Every
+entry is stamped and also appended to **Notes**, which is where you will read them back.
+
+## Batch sparge and the hot liquor tank
+
+**Batch sparge** is a mash step type. Its volume is not something you enter — it is
+whatever the boil still needs after the first runnings, so it fills itself in and
+appears in the step row, the water plan and the brew-day timer.
+
+The mash carries a **mash tun temperature** beside the grain temperature, and the
+equipment profile a **mash tun heat capacity** in quarts of water equivalent. A cold tun
+takes heat out of the strike water like the grain does: with 4 qt of capacity, a 50 °F
+tun pushes the strike from 165 to 193 °F, and a preheated one changes nothing. Leave the
+capacity at zero and the tun is ignored entirely.
+
+Equipment profiles carry an **HLT to mash tun loss**. Water cools on the way across, by
+roughly 10–15 °F depending on the season and whether the tun was preheated. With it set,
+the water plan gains a **Heat HLT to** column: the mash wants 166, so the tank goes to
+178.
+
+## Sections
+
+A recipe and a batch are each split into tabs rather than one long scroll. A recipe
+has Equipment, Fermentables, Hops, Yeast, Misc, Mash and Notes; a batch puts Batch,
+Brew session and Fermentation in front of the same seven. The strip scrolls sideways
+on a narrow screen, and the stats readout stays visible throughout.
+
+Below 620px the ingredient tables stop being tables. Each row becomes a small card with
+the name on its own full-width line and the numbers beneath it, each labelled with the
+column heading it lost — so an ingredient name is readable instead of squeezed into a
+column alongside six numeric fields.
+
+## Designing by target
+
+The sliders live on the readout, not on the ingredients. They are **locked until you
+press Adjust targets**, so a recipe cannot be nudged by a stray touch. Then drag
+**Original gravity**, **Alcohol** or **Bitterness** and the grain and hops move to meet
+it — you set what you want the beer to be and the quantities follow.
+
+Moving gravity moves bitterness, and that is left alone rather than corrected away: a
+denser wort draws less from the same hops, so the same additions give fewer IBU. The
+gauge says so while the targets are unlocked. Drag bitterness back afterwards and the
+hop weights are rescaled.
+
+The number worth watching while you do it is the **bitterness ratio** below the gauges.
+Raising gravity from 1.048 to 1.070 with the hops untouched takes IBU from 41 to 34 —
+but BU:GU from 0.84 to 0.48, which is the balance actually shifting.
+
+Colour is not draggable. On a batch, the target gravity tracks whatever the recipe now
+predicts.
+
+Each solve is exact rather than searched. Gravity is linear in grain weight, bitterness
+is linear in hop weight at a fixed boil gravity, and colour inverts the Morey curve.
+
+| Target | What moves |
+|---|---|
+| Original gravity | The grain bill |
+| Alcohol | The grain bill, via the gravity the yeast's attenuation implies |
+| Bitterness | Hops that actually contribute IBU — dry hops are left alone |
+
+Two modes decide how the gravity and bitterness solves distribute:
+
+- **Scale the bill** — everything moves in proportion, percentages preserved
+- **Base malt only** — one ingredient absorbs the whole change and the specialty grains stay put
+
+Final gravity has no slider: it follows from the gravity and the yeast's attenuation,
+so change the yeast rather than the number.
+
+Changing section keeps your place on the page — it is not a new screen, so the view
+stays where you were reading. Moving between screens does return to the top, but eases
+there rather than jumping, and respects a reduced-motion preference.
+
+## Swiping
+
+On a touch screen, flicking left or right moves one section along — recipe editor,
+batch, or recipe overview. The gesture is ignored when it starts on a control, a
+scrolling table, a chart or a tab strip, and when it is more vertical than horizontal.
+
 ## Navigation
 
 On a narrow screen the tab row collapses into a hamburger at the top left. The drawer
@@ -230,6 +533,17 @@ a crystal malt. Anything short gets a **+** to add it to stock at the quantity y
 missing; **Add all** does the lot; **Shopping list** writes a plain text file grouped
 by category.
 
+## Taking a batch out of stock
+
+**Take from stock** on a batch subtracts everything the recipe calls for from
+Inventory, and records exactly what came off. **Return to stock** puts it back on the
+number it started from.
+
+Weights convert, so half a pound comes off a row kept in kilograms correctly; a packet
+of yeast only matches a packet. Where stock is short it takes what is there rather than
+driving the shelf negative, and says how many were short. Anything not in stock at all
+is skipped and counted.
+
 ## Brew session
 
 Every batch has a **Brew session** panel for what actually happened, as against what
@@ -247,15 +561,36 @@ From those it derives three efficiencies, which are three different things:
 | | Measured at | What it tells you |
 |---|---|---|
 | Mash | pre-boil gravity × pre-boil volume | how well the grain converted and rinsed |
-| Kettle | OG × post-boil volume | **the figure the recipe model uses** |
-| Brewhouse | OG × volume into the fermenter | what you actually got to ferment |
+| Kettle | OG × post-boil volume | how much made it through the boil |
+| Brewhouse | OG × volume into the fermenter | what you actually got to ferment — **the figure the recipe model uses** |
 
 The gap between mash and kettle is boil-off measurement error. The gap between kettle
 and brewhouse is everything you left behind in the kettle.
 
-**Update equipment from these** writes the measured kettle efficiency and actual
+**Update equipment from these** writes the measured brewhouse efficiency and actual
 boil-off rate back into the batch's equipment, so the next recipe built on that
 profile starts from reality rather than a guess.
+
+## What the efficiency number means
+
+The **efficiency** on an equipment profile is **brewhouse efficiency**: the share of
+your grain's sugar that reaches the fermenter. It is the same thing BeerSmith calls
+*BH Efficiency*, so a profile carried over from there means what it always meant, and a
+recipe predicts the same original gravity in both programs.
+
+Everything the beer loses on the way — what the mash leaves behind, what stays in the
+kettle as trub, what the chiller holds — is already inside that one number. So a
+recipe's predicted OG is simply the grain's potential, times the efficiency, over the
+batch size.
+
+Pre-boil gravity is worked out from the same sugar at the larger kettle volume, because
+the wort you later leave behind in the trub is still in the kettle when you take that
+reading. Gravity at the end of the boil and gravity into the fermenter are the same
+number; only the volume differs.
+
+After a brew, **Brew session** shows the efficiency you actually hit at all three
+points, with your profile's figure printed beside the brewhouse one so you can see how
+the forecast compared.
 
 ## Splitting a batch
 
@@ -279,7 +614,9 @@ the top: **Whole batch**, then each part. The parent holds everything up to pitc
 the parts hold the dry hops, readings and final gravity.
 
 Searching is the exception: a query that matches a part shows it, since hiding a
-search result would be unhelpful. A split also counts once in a recipe's brew history.
+search result would be unhelpful. Compare is the other exception — parts are listed
+there so two halves of one wort can be held against each other. A split also counts
+once in a recipe's brew history.
 
 ## Miscellaneous ingredients
 
