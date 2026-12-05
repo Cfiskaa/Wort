@@ -421,6 +421,9 @@ as anything differs and leaving asks: Cancel, Discard, or Save. Discarding puts 
 the copy you arrived with. **Mash** and
 **Equipment** have moved off this tab, to their own tab and to Brew session.
 
+Dragging a target counts as an edit like any other, so Save appears and leaving asks.
+It did not until 3.24.0 — an adjustment landed with no way to keep or drop it.
+
 Each row also has a library button. It opens a searchable list rather than a datalist,
 because the arrow a datalist draws on Android opens nothing when tapped. Choosing from
 it fills in the figures: alpha acid for a hop, PPG and colour for a malt, the whole
@@ -477,6 +480,19 @@ but BU:GU from 0.84 to 0.48, which is the balance actually shifting.
 
 Colour is not draggable. On a batch, the target gravity tracks whatever the recipe now
 predicts.
+
+### Changing your mind
+
+Beside **Done adjusting** there is **Revert adjustment**, which puts the grain and hop
+weights back to what they were when you pressed Adjust targets — and nothing else. A
+hop weight you typed in before unlocking the targets is yours and is left alone; so is
+anything else you changed meanwhile. On a batch the target gravity follows back down
+with it.
+
+That is narrower than **Discard**, which rewinds the whole recipe or batch to how it
+stood when you opened it. So there are three ways out of an adjustment: keep it (Done
+adjusting, then Save), undo just it (Revert adjustment), or undo the whole visit
+(Discard on the way out).
 
 Each solve is exact rather than searched. Gravity is linear in grain weight, bitterness
 is linear in hop weight at a fixed boil gravity, and colour inverts the Morey curve.

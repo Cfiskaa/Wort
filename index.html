@@ -1539,6 +1539,7 @@ function statKV(r,c){
     ${c.tunOK===null?"":`<dt>Mash tun fit</dt><dd style="color:${c.tunOK?"var(--ok)":"var(--warn)"}">${vOut(c.tunFillGal)} of ${vOut(c.tunGal)} ${vLbl()}</dd>`}`;
 }
 function refreshStats(){
+  solveGuard();
   const r=activeRecipe(); if(!r) return;
   const c=calc(r), st=styleOf(r.style);
   const g3=v=>v.toFixed(3),g1=v=>v.toFixed(1),g0=v=>String(Math.round(v));
@@ -1554,6 +1555,7 @@ function refreshStats(){
      ${editable?`<div class="inline" style="margin-top:12px">
        <button class="btn btn-sm fix" data-act="solve-toggle"
          style="${live?"border-color:var(--accent);background:var(--accent-soft)":""}">${live?"Done adjusting":"Adjust targets"}</button>
+       ${live?`<button class="btn btn-sm" data-act="solve-revert">Revert adjustment</button>`:""}
      </div>`:""}
      ${live?`<div class="inline" style="margin-top:8px">
        <button class="btn btn-sm fix" data-balmode="spread"
@@ -1807,6 +1809,31 @@ function syncTarget(){
   if(S.tab!=="batches"||!S.openBatch) return;
   const b=curB(); if(!b||!b.recipe) return;
   b.targetOG=rnd(calc(b.recipe).og,3);
+}
+/* ---------- undoing one adjustment ---------- */
+/* Save and Discard rewind to how the record stood when it was opened. An adjustment is
+   narrower than that: you may have typed a hop in before unlocking the targets and want
+   to keep it. So pressing Adjust targets takes a snapshot of its own, of the only two
+   things a solve can move — fermentable weights and hop weights — and Revert adjustment
+   puts those back by row id. Nothing else typed meanwhile is touched. */
+let SOLVE_SNAP=null;
+function solveGuard(){
+  const k=activeKey(), id=k==="batches"?S.openBatch:S.openRecipe;
+  if(!S.solveOpen||!id){ SOLVE_SNAP=null; return; }
+  if(SOLVE_SNAP&&SOLVE_SNAP.key===k&&SOLVE_SNAP.id===id) return;
+  const r=activeRecipe();
+  if(!r){ SOLVE_SNAP=null; return; }
+  const lb={},oz={};
+  (r.fermentables||[]).forEach(f=>{ lb[f.id]=num(f.lb); });
+  (r.hops||[]).forEach(h=>{ oz[h.id]=num(h.oz); });
+  SOLVE_SNAP={key:k,id:id,lb:lb,oz:oz};
+}
+function revertSolve(){
+  const r=activeRecipe(); if(!r||!SOLVE_SNAP) return;
+  (r.fermentables||[]).forEach(f=>{ if(f.id in SOLVE_SNAP.lb) f.lb=SOLVE_SNAP.lb[f.id]; });
+  (r.hops||[]).forEach(h=>{ if(h.id in SOLVE_SNAP.oz) h.oz=SOLVE_SNAP.oz[h.id]; });
+  syncTarget(); saveActive(); markDirty(); render();
+  flash("Back to where the targets were unlocked.");
 }
 function patchStats(){
   const r=activeRecipe(); if(!r) return;
@@ -2192,6 +2219,17 @@ function markDirty(){
   if(now!==EDIT_SNAP.dirty){ EDIT_SNAP.dirty=now; paintDirty(); }
 }
 const isDirty=()=>!!(EDIT_SNAP&&EDIT_SNAP.dirty);
+/* A dragged slider fires on every frame, and markDirty() parses the whole record to
+   compare it. Dragging one is a change by definition, so the flag is set outright and
+   the precise comparison is left to the change event at the end of the drag, which
+   clears it again if the slider came back to where it started. */
+function markDirtyFast(){
+  if(!EDIT_SNAP||EDIT_SNAP.dirty) return;
+  const rec=(S[EDIT_SNAP.key]||[]).find(x=>x.id===EDIT_SNAP.id);
+  if(!rec) return;
+  if(EDIT_SNAP.key==="recipes") baselineRevision(rec,EDIT_SNAP.json);
+  EDIT_SNAP.dirty=true; paintDirty();
+}
 function paintDirty(){
   const b=document.getElementById("savebtn");
   if(b){ b.hidden=!isDirty(); }
@@ -3173,7 +3211,7 @@ function doSplit(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.23.1";
+const APP_VERSION="3.24.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -3846,7 +3884,7 @@ document.getElementById("tabs").addEventListener("click",e=>{
 document.getElementById("errbar").addEventListener("click",function(){ this.hidden=true; });
 window.addEventListener("error",ev=>showErr("the page",ev.error||ev.message));
 window.addEventListener("unhandledrejection",ev=>showErr("a background task",ev.reason));
-app.addEventListener("change",e=>{ if(e.target.dataset&&e.target.dataset.solve) refreshStats(); });
+app.addEventListener("change",e=>{ if(e.target.dataset&&e.target.dataset.solve){ markDirty(); refreshStats(); } });
 document.getElementById("burger").addEventListener("click",()=>menu(document.getElementById("drawer").hidden));
 document.getElementById("scrim").addEventListener("click",()=>menu(false));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") menu(false); });
@@ -4001,6 +4039,7 @@ function appClick(e){
   if(t.dataset.rmr&&b){b.readings=b.readings.filter(x=>x.id!==t.dataset.rmr);save("batches");render();return;}
   if(t.dataset.rmi){S.inventory=S.inventory.filter(x=>x.id!==t.dataset.rmi);save("inventory");render();return;}
   if(t.dataset.act==="solve-toggle"){ S.solveOpen=!S.solveOpen; refreshStats(); return; }
+  if(t.dataset.act==="solve-revert"){ revertSolve(); return; }
   if(t.dataset.balmode){ S.balMode=t.dataset.balmode; save("settings"); render(); return; }
   if(t.dataset.seco){ navKeep(()=>{S.secO=t.dataset.seco;}); return; }
   if(t.dataset.act==="save-edit"){ saveEdit(); flash(SAVE_NOTE); return; }
@@ -4325,7 +4364,7 @@ app.addEventListener("input",e=>{
   if(el.dataset.solve&&r){
     if(isLocked()) return;
     solveTarget(r,el.dataset.solve,parseFloat(el.value));
-    syncTarget(); save(K); patchStats(); return; }
+    syncTarget(); save(K); markDirtyFast(); patchStats(); return; }
   if(el.dataset.t){ runAllTools(); return; }
 });
 

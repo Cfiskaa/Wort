@@ -4,7 +4,7 @@ A homebrew recipe designer and batch log. One self-contained HTML file, no build
 no framework. Written for Chris, who has been brewing since 2016 and arrived with
 eight years of BeerSmith history to carry across.
 
-Current version **3.22.0**. The live copy is published at
+Current version **3.24.0**. The live copy is published at
 <https://claude.ai/artifact/2XkaoEq9yjhR3J32oTYcmu> and is also hosted from GitHub
 Pages as an installable PWA.
 
@@ -14,11 +14,11 @@ Pages as an installable PWA.
 
 | | |
 |---|---|
-| `index.html` | the whole application, about 321 KB |
+| `index.html` | the whole application, about 332 KB |
 | `sw.js` | service worker — network-first for the page, cache-first for assets |
 | `manifest.webmanifest`, `icons/` | PWA install metadata |
 | `README.md` | feature-level documentation, kept current |
-| `tests/` | 27 suites plus a fuzz harness, and `run.sh` |
+| `tests/` | 28 suites plus a fuzz harness, and `run.sh` |
 | `package.json`, `capacitor.config.json` | packaging for the native routes |
 
 To run the tests: `cd tests && npm install jsdom && sh run.sh`. They drive the real
@@ -64,7 +64,7 @@ be split into modules. Until then, after any structural edit, run:
 
 ```
 node -e "const h=require('fs').readFileSync('index.html','utf8');
-  const want=['billTable','recipeOverview','profilesView','equipPanel','shortfall','solveOG','followBaseNames','alignIds','historyPanel','recordRevision','diffRecipes','copyRevision','batchList','sessionCalc','drawFermChart','compareView','compareRows','compareNotes','drawCompareChart','cmpList','cmpLabel','cmpSpan'];
+  const want=['billTable','recipeOverview','profilesView','equipPanel','shortfall','solveOG','followBaseNames','alignIds','historyPanel','recordRevision','diffRecipes','copyRevision','batchList','sessionCalc','drawFermChart','compareView','compareRows','compareNotes','drawCompareChart','cmpList','cmpLabel','cmpSpan','markDirty','markDirtyFast','solveGuard','revertSolve'];
   console.log(want.filter(f=>!new RegExp('function '+f+'\\\\b').test(h)))"
 ```
 
@@ -120,12 +120,13 @@ Every release, in this order:
   differs from the latest one — `materialOf()` drops name, notes, brewer, lock, ids and
   history, rounds numbers to three places and runs both sides through `migrate()` so a
   default added by a later version never reads as an edit. Numbering is by `at` when
-  shown, never stored. Revision 1 is laid down by `markDirty` the moment a recipe with
-  no history first differs (`baselineRevision`), so a closed app cannot lose the
-  starting point. The current state becomes a revision on Save, on leaving the recipe
-  any other way (`beginEdit` → `closeRecipeEdit`), at boot, and after a restore.
-  Restores join `revs` and `names` by row id instead of letting the backup's list
-  replace them. Sizes: about 2–4 KB per revision.
+  shown, never stored. Revision 1 is laid down by `markDirty` (or `markDirtyFast`, on a
+  dragged target) the moment a recipe with no history first differs
+  (`baselineRevision`), so a closed app cannot lose the starting point. The current
+  state becomes a revision on Save, on leaving the recipe any other way (`beginEdit` →
+  `closeRecipeEdit`), at boot, and after a restore. Restores join `revs` and `names` by
+  row id instead of letting the backup's list replace them. Sizes: about 2–4 KB per
+  revision.
 - **Copy a revision** (`copyRevision`) makes an unlocked base recipe from a revision's
   content via `snapshot()`, with `copiedFrom {id, name, rev, n, at}` and no history.
 - **Batches follow their base's name.** `baseRecipeName` on a batch is the base name it
@@ -146,6 +147,36 @@ Every release, in this order:
 
 Every record carries `_u`, the time its content last changed. Deletions leave a dated
 tombstone. This is what makes sync work; see below.
+
+## Unsaved changes, and adjusting targets (3.24.0)
+
+Two snapshots, at two scales. Keep them distinct.
+
+**`EDIT_SNAP`** is the record as it stood when it was opened, taken by `beginEdit()`.
+Edits land in `S` and in storage immediately — nothing is lost to a closed tab — so what
+Save and Discard decide is only whether you keep the state you arrived with.
+`markDirty()` compares the live record against that snapshot, which means parsing it,
+and it is called from the `input` listener for typed fields.
+
+**`SOLVE_SNAP`** is narrower: the fermentable and hop weights as they stood when
+**Adjust targets** was pressed. `solveGuard()`, called at the top of `refreshStats()`,
+takes it whenever the sliders are live and the snapshot does not already belong to the
+record on screen, and drops it when they lock. `revertSolve()` restores those weights by
+row id, re-runs `syncTarget()` and leaves everything else alone — a hop weight typed in
+before unlocking is the person's, not the solver's. The alternative, reusing
+`EDIT_SNAP`, would throw that away too.
+
+Two details worth keeping:
+
+- A dragged slider fires `input` on every frame, so the solve branch calls
+  **`markDirtyFast()`**, which sets the flag outright instead of parsing the whole
+  record 60 times a second. The precise `markDirty()` runs on `change`, once, at the end
+  of the drag, and clears the flag again if the slider came back to where it started.
+  Same reason `patchStats()` exists rather than `refreshStats()` on every frame.
+- Until 3.24.0 `data-solve` was simply absent from the `input` listener's dirty gate, so
+  dragging a target wrote to storage and showed no Save button, and leaving did not ask.
+  There was no way to keep or drop an adjustment. **The dirty gate is an allow-list of
+  `data-` attributes; anything new that mutates a record has to be added to it.**
 
 ## Comparing batches (3.20.0)
 
@@ -198,7 +229,10 @@ searched. Moving gravity moves bitterness and that is left alone deliberately: a
 wort draws less from the same hops. An earlier version held bitterness constant; that
 was wrong and was reverted.
 
-Colour is not draggable. Targets are locked until **Adjust targets** is pressed.
+Colour is not draggable. Targets are locked until **Adjust targets** is pressed, and
+since 3.24.0 **Revert adjustment** sits beside **Done adjusting** while they are live.
+A solve only ever writes `f.lb` and `h.oz` — that is what makes a narrow revert
+possible, and anything that widens it has to widen `SOLVE_SNAP` with it.
 
 ## What efficiency means (changed in 3.22.0)
 
@@ -326,6 +360,9 @@ the old name back (the id and links hold, and the batches follow).
   returns false, which silently broke six destructive actions. Use `confirmBox`.
 - **No `<datalist>` for ingredient fields.** Android draws the arrow and opens nothing.
   The Library picker replaces it.
+- **Every control that changes a record must reach the dirty flag.** The `input`
+  listener's gate names the `data-` attributes it covers, so a new one is invisible to
+  Save and Discard until it is added. See *Unsaved changes* above.
 - **Match on names, not ids**, whenever two copies of the data meet — and when that
   changes an id, move every reference to it in the same step.
 - **Within one copy, link by id, never by name.** Names are for people and can change.
@@ -350,6 +387,13 @@ End-of-runnings gravity, mash pH and sparge runoff pH were never recorded in Bee
 
 ## Open threads
 
+- **Three other paths still bypass the dirty flag**, found alongside the 3.24.0 fix and
+  deliberately left: loading an equipment or mash profile (`data-loadeq`,
+  `data-loadmash`), and every structural edit made from the click handler — adding or
+  removing a grain, hop, misc row or reading. Each writes to storage and renders, and
+  none shows Save or asks on the way out. Same one-line shape as the slider fix, but
+  the click-handler ones need a decision first: is adding a row an edit you should be
+  able to discard, or is it structural and immediate?
 - **BIAB arrived in 3.21.x from a separate thread and is not documented here.** The
   seeds are visible (`5 gal BIAB, full volume` equipment at 70% with 0.08 grain
   absorption and no deadspace, a `BIAB, full volume` mash with `waterMode:"full"`,
