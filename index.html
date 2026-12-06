@@ -1067,6 +1067,11 @@ function paintChrome(){
        <button class="dlink" type="button" data-th="dark" aria-current="${((S.settings.theme)||"dark")==="dark"}">Dark</button>
        <button class="dlink" type="button" data-th="light" aria-current="${S.settings.theme==="light"}">Light</button>
        <button class="dlink" type="button" data-th="auto" aria-current="${S.settings.theme==="auto"}">Match system</button>`
+    + `<hr><div class="dsec">BREW DAY ALARM</div>`
+    + Object.keys(ALARM_TONES).map(k=>
+        `<button class="dlink" type="button" data-alarm="${k}" aria-current="${alarmName()===k}">${
+          ALARM_TONES[k].label}</button>`).join("")
+    + (wortAlarm()?`<div class="small muted" style="padding:6px 14px 2px">Locked-screen alarms use your phone's alarm tone \u2014 change it in Settings \u203a Apps \u203a Wort \u203a Notifications.</div>`:"")
     + `<hr><div class="dsec">UNITS</div>
        <button class="dlink" type="button" data-u2="us" aria-current="${S.settings.units==="us"}">US customary</button>
        <button class="dlink" type="button" data-u2="metric" aria-current="${S.settings.units==="metric"}">Metric</button>`;
@@ -1463,7 +1468,7 @@ function recipeEditor(){
       <button class="btn btn-sm" data-act="export-one">Export</button>
       <button class="btn btn-sm" data-act="dup">Duplicate</button>
       <button class="btn btn-sm" data-act="lock">${L?"Unlock to edit":"Lock"}</button>
-      <button class="btn btn-sm" data-act="timer">Brew day</button>
+      <button class="btn btn-sm" data-act="timer">${timerLabel(r.id)}</button>
       <button class="btn btn-sm" data-act="scale">Scale</button>
       <button class="btn btn-sm btn-primary" data-act="brew">Brew this</button>
       ${L?"":`<button class="btn btn-sm" data-act="del-recipe">Delete</button>`}</div>
@@ -2889,7 +2894,7 @@ function batchEditor(){
     <div class="panel"><div class="panel-head"><button class="btn btn-quiet" data-act="backb">‹ All batches</button>
       <span style="margin-left:auto"></span>
       <button class="btn btn-sm btn-primary" id="savebtn" data-act="save-edit" hidden>Save</button>
-      <button class="btn btn-sm btn-primary" data-act="timer">Brew day</button>
+      <button class="btn btn-sm btn-primary" data-act="timer">${timerLabel(b.id)}</button>
       <button class="btn btn-sm" data-act="split">Split batch</button>
       <button class="btn btn-sm" data-act="${b.stockTaken?"stock-return":"stock-take"}">${
         b.stockTaken?"Return to stock":"Take from stock"}</button>
@@ -3603,7 +3608,7 @@ function doScale(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.26.2";
+const APP_VERSION="3.26.6";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
@@ -4176,9 +4181,10 @@ function buildPhases(r){
   return out.filter(p=>p.mins>0||p.adds.length);
 }
 function startTimer(src,id,r){
-  TIMER={src,id,title:r.name,phases:buildPhases(r),idx:0,startedAt:0,acc:0,running:false,fired:[]};
+  alarmHush();
+  TIMER={src,id,title:r.name,phases:buildPhases(r),idx:0,startedAt:0,acc:0,running:false,fired:[],done:false,ring:null};
   if(!TIMER.phases.length){ TIMER=null; flash("This recipe has no timed steps yet."); return; }
-  saveTimer(); nav(()=>{S.timerOpen=true;});
+  saveTimer(); notifReady(); nav(()=>{S.timerOpen=true;});
 }
 const tPhase=()=>TIMER&&TIMER.phases[TIMER.idx];
 function tElapsed(){ if(!TIMER) return 0;
@@ -4188,6 +4194,67 @@ function fmtMS(ms){ const neg=ms<0; ms=Math.abs(ms);
   const t=Math.floor(ms/1000), h=Math.floor(t/3600), m=Math.floor(t%3600/60), s2=t%60;
   return (neg?"+":"")+(h?h+":"+String(m).padStart(2,"0"):String(m))+":"+String(s2).padStart(2,"0"); }
 let AC=null;
+/* One alarm sound covers every brew-day alert. The tones are synthesised, so the
+   browser build needs no audio files; the same six ship as .wav for the phone build,
+   where the OS plays them. */
+const ALARM_DEFAULT="beep";
+const ALARM_TONES={
+  beep:  {label:"Beep",      wave:"sine",     seq:[[880,0,.28],[880,.32,.28],[880,.64,.28]]},
+  chime: {label:"Chime",     wave:"sine",     seq:[[659,0,.34],[880,.30,.34],[1175,.60,.50]]},
+  bell:  {label:"Bell",      wave:"triangle", seq:[[1319,0,.90],[1319,1.0,.90]]},
+  buzzer:{label:"Buzzer",    wave:"square",   seq:[[220,0,.18],[220,.24,.18],[220,.48,.18],[220,.72,.18]]},
+  ping:  {label:"Ping",      wave:"sine",     seq:[[1760,0,.22]]},
+  twotone:{label:"Two-tone", wave:"sawtooth", seq:[[880,0,.22],[659,.24,.22],[880,.48,.22],[659,.72,.22]]}
+};
+const alarmName=()=>{ const n=S.settings&&S.settings.alarmSound;
+  return (n&&ALARM_TONES[n])?n:ALARM_DEFAULT; };
+function playTone(name){
+  const t=ALARM_TONES[name]||ALARM_TONES[ALARM_DEFAULT];
+  try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(AC.state==="suspended"&&AC.resume) AC.resume();
+    const peak=(t.wave==="square"||t.wave==="sawtooth")?0.14:0.25;
+    t.seq.forEach(step=>{ const f=step[0], at=step[1], dur=step[2];
+      const o=AC.createOscillator(), g=AC.createGain();
+      o.connect(g); g.connect(AC.destination);
+      o.frequency.value=f; o.type=t.wave;
+      const t0=AC.currentTime+at;
+      g.gain.setValueAtTime(0.0001,t0);
+      g.gain.exponentialRampToValueAtTime(peak,t0+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+      o.start(t0); o.stop(t0+dur+0.02); });
+  }catch(e){}
+}
+/* A single beep across a noisy kitchen is easy to miss, so an alert rings on a loop
+   until it is stopped -- by the Stop button, by ticking the addition off, or by pausing
+   or stepping. It gives up after ALARM_MAX so an alert nobody is there to hear cannot
+   run the battery flat. */
+const ALARM_GAP=3000, ALARM_MAX=5*60000;
+let RING=null, RING_FROM=0;
+function alarmStart(){
+  if(!TIMER||RING) return;
+  RING_FROM=Date.now();
+  const fire=()=>{
+    if(!TIMER||!TIMER.ring||TIMER.done){ alarmStop(); return; }
+    if(Date.now()-RING_FROM>ALARM_MAX){ alarmStop(); return; }
+    if(!document.hidden) playTone(alarmName());
+  };
+  fire();
+  RING=setInterval(fire,ALARM_GAP);
+}
+function alarmHush(){ if(RING){ clearInterval(RING); RING=null; } }
+function alarmStop(){
+  alarmHush();
+  if(TIMER&&TIMER.ring){ TIMER.ring=null; saveTimer(); }
+  paintTimer();
+}
+/* While the app is on screen the ringer owns the alarm; the moment it goes to the
+   background the OS takes over with the scheduled alerts. Switching on visibility,
+   rather than trying to mute one of the two, is what stops them doubling up. */
+function alarm(){
+  if(!TIMER) return;
+  TIMER.ring=1; saveTimer();
+  if(!document.hidden) alarmStart();
+}
 function beep(n){
   try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)();
     for(let i=0;i<(n||1);i++){ const o=AC.createOscillator(), g=AC.createGain();
@@ -4201,6 +4268,106 @@ async function keepAwake(on){
   try{ if(on&&!TWAKE&&navigator.wakeLock) TWAKE=await navigator.wakeLock.request("screen");
        else if(!on&&TWAKE){ TWAKE.release(); TWAKE=null; } }catch(e){}
 }
+/* ---------- alerts that survive a locked screen ----------
+   Web Audio is suspended the moment the phone sleeps, so the browser beep only ever
+   worked with the app open and awake. On the Capacitor build every upcoming addition
+   and the end of the step are handed to the OS ahead of time, and re-handed whenever
+   the clock moves. Everything here no-ops in a plain browser. */
+const NOTIF_BASE=4200, NOTIF_MAX=60;
+let NOTIF_OK=false;
+function capPlugins(){ try{ return (window.Capacitor&&window.Capacitor.isNativePlatform&&
+  window.Capacitor.isNativePlatform())?(window.Capacitor.Plugins||null):null; }catch(e){ return null; } }
+function isNative(){ return !!capPlugins(); }
+function localNotif(){ const p=capPlugins(); return (p&&p.LocalNotifications)||null; }
+/* The custom Android plugin, when the native build carries it. It posts with
+   FLAG_INSISTENT, so a backgrounded alert keeps ringing instead of chiming once.
+   Without it everything falls back to the stock one-shot notifications. */
+function wortAlarm(){ const p=capPlugins(); return (p&&p.WortAlarm)||null; }
+async function notifReady(){
+  const LN=localNotif(), WA=wortAlarm();
+  if(!LN&&!WA){ NOTIF_OK=false; return false; }
+  if(LN){
+    try{ let st=await LN.checkPermissions();
+      if(st.display!=="granted"&&LN.requestPermissions) st=await LN.requestPermissions();
+      NOTIF_OK=st.display==="granted";
+    }catch(e){ NOTIF_OK=false; }
+  } else NOTIF_OK=true;
+  if(!NOTIF_OK) return false;
+  /* WortAlarm owns one channel of its own, set to the phone's alarm tone, so the
+     per-tone channels below are only for the stock fallback. */
+  if(WA){ try{ await WA.available(); }catch(e){} return true; }
+  /* Android 8+ reads the sound off the channel, not the notification, and a channel's
+     sound is fixed once it exists -- so each tone gets a channel of its own. */
+  if(LN.createChannel){
+    try{ await LN.createChannel({id:"wort-"+alarmName(),
+      name:"Brew day \u2014 "+ALARM_TONES[alarmName()].label,
+      description:"Hop additions and step timers", importance:5, visibility:1,
+      sound:alarmName()+".wav", vibration:true}); }catch(e){}
+  }
+  return NOTIF_OK;
+}
+async function clearNotifs(){
+  const WA=wortAlarm();
+  /* cancelAll both unschedules and silences anything already ringing */
+  if(WA){ try{ await WA.cancelAll(); }catch(e){} return; }
+  const LN=localNotif(); if(!LN) return;
+  try{ const pend=await LN.getPending();
+    const mine=((pend&&pend.notifications)||[]).filter(n=>+n.id>=NOTIF_BASE&&+n.id<NOTIF_BASE+NOTIF_MAX);
+    if(mine.length) await LN.cancel({notifications:mine.map(n=>({id:n.id}))});
+  }catch(e){}
+}
+/* Skipping to an addition lands it "now". The OS needs a moment in the future to fire
+   into, and letting it own the sound even for an alert due this second keeps one source
+   of noise rather than two. */
+const NOTIF_SOON=1200;
+async function syncNotifsRun(){
+  const LN=localNotif(), WA=wortAlarm(); if(!LN&&!WA) return;
+  if(!NOTIF_OK&&!(await notifReady())) return;
+  await clearNotifs();
+  if(!TIMER||!TIMER.running||TIMER.done) return;
+  if(!document.hidden) return;          /* on screen: the ringer has it */
+  const p=tPhase(), rem=tRemain(); if(!p) return;
+  const chan="wort-"+alarmName(), snd=alarmName()+".wav", now=Date.now(), out=[]; let i=0;
+  const at=ms=>new Date(now+Math.max(NOTIF_SOON,ms));
+  (p.adds||[]).forEach(a=>{
+    const ms=rem-Math.max(0,Math.min(p.mins,num(a.at)))*60000;
+    /* A whisker of slack: the awaits above burn a few milliseconds, so an addition that
+       was due exactly now reads as just past. "fired" is what stops a repeat, not this. */
+    if(ms>=-NOTIF_SOON&&i<NOTIF_MAX-1&&TIMER.fired.indexOf(TIMER.idx+":"+a.id)<0)
+      out.push({id:NOTIF_BASE+(i++), title:TIMER.title, body:"Add "+a.what,
+        schedule:{at:at(ms),allowWhileIdle:true}, sound:snd, channelId:chan});
+  });
+  if(rem>=-NOTIF_SOON&&TIMER.fired.indexOf(TIMER.idx+":end")<0){
+    const nxt=TIMER.phases[TIMER.idx+1];
+    out.push({id:NOTIF_BASE+(i++), title:TIMER.title,
+      body:p.name+" done"+(nxt?" \u2014 next: "+nxt.name:" \u2014 brew day finished"),
+      schedule:{at:at(rem),allowWhileIdle:true}, sound:snd, channelId:chan});
+  }
+  if(!out.length) return;
+  if(WA){
+    try{ await WA.schedule({alarms:out.map(n=>({
+      id:n.id, at:n.schedule.at.getTime(), title:n.title, body:n.body }))}); }catch(e){}
+    return;
+  }
+  try{ await LN.schedule({notifications:out}); }catch(e){}
+}
+/* Play and Step can land within milliseconds of each other, and two overlapping passes
+   would each clear an empty queue and then both schedule -- every alert twice. One pass
+   at a time, with a final pass if anything moved while it ran. */
+let NOTIF_BUSY=false, NOTIF_AGAIN=false;
+async function syncNotifs(){
+  if(NOTIF_BUSY){ NOTIF_AGAIN=true; return; }
+  NOTIF_BUSY=true;
+  try{ await syncNotifsRun(); }catch(e){}
+  NOTIF_BUSY=false;
+  if(NOTIF_AGAIN){ NOTIF_AGAIN=false; return syncNotifs(); }
+}
+function pokeNotifs(){ try{ syncNotifs(); }catch(e){} }
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden) alarmHush();
+  else if(TIMER&&TIMER.ring&&!TIMER.done) alarmStart();
+  pokeNotifs();
+});
 function timerView(){
   if(!TIMER) return `<div class="panel"><div class="empty"><p>No timer running.</p>
     <button class="btn btn-primary" data-act="t-close">Back</button></div></div>`;
@@ -4210,11 +4377,12 @@ function timerView(){
       <h2 style="margin-left:6px">${esc(TIMER.title)}</h2>
       <button class="btn btn-sm" data-act="t-reset">Reset</button></div>
     <div class="panel-body">
+      <div id="t-ring"></div>
       <div id="t-face"></div>
       <div class="inline" style="margin-top:14px">
         <button class="btn btn-primary fix" data-act="t-play" id="t-play" style="flex:1 1 140px">Start</button>
-        <button class="btn fix" data-act="t-prev">\u2039 Step</button>
-        <button class="btn fix" data-act="t-next">Step \u203a</button>
+        <button class="btn fix" data-act="t-prev" id="t-prev">\u2039 Step</button>
+        <button class="btn fix" data-act="t-next" id="t-next">Step \u203a</button>
         <button class="btn fix" data-act="t-plus">+1 min</button>
       </div>
       <div class="inline" style="margin-top:14px"><input id="t-note" placeholder="Note this moment\u2026" style="flex:1 1 200px">
@@ -4227,16 +4395,42 @@ function timerView(){
 function paintTimer(){
   if(!TIMER||!S.timerOpen) return;
   const face=document.getElementById("t-face"); if(!face) return;
-  const p=tPhase(), rem=tRemain(), over=rem<0;
-  face.innerHTML=`<div class="small muted">Step ${TIMER.idx+1} of ${TIMER.phases.length} \u00b7 ${esc(p.name)}${
-      p.tempF?" \u00b7 "+tOut(p.tempF)+" "+tLbl():""}</div>
-    <div class="tclock" style="color:${over?"var(--warn)":"var(--ink)"}">${fmtMS(rem)}</div>
-    <div class="small muted">${over?"over by":"left of"} ${p.mins} min${p.hint?" \u00b7 "+esc(p.hint):""}</div>
-    <div class="tbar"><div class="tbar-fill" style="width:${Math.max(0,Math.min(100,(1-rem/(p.mins*60000||1))*100))}%"></div></div>`;
-  const pb=document.getElementById("t-play"); if(pb) pb.textContent=TIMER.running?"Pause":(tElapsed()>0?"Resume":"Start");
+  const p=tPhase(), rem=tRemain(), over=rem<0, last=TIMER.idx>=TIMER.phases.length-1;
+  /* The last phase used to be a dead end: "Step >" clamped to itself and nothing
+     happened. The run now ends in a done state you can step into and back out of. */
+  if(TIMER.done){
+    face.innerHTML=`<div class="small muted">All ${TIMER.phases.length} step${TIMER.phases.length===1?"":"s"} done</div>
+      <div class="tclock">\u2713</div>
+      <div class="small muted">Brew day finished \u2014 chill, transfer and pitch. Reset clears the timer.</div>
+      <div class="tbar"><div class="tbar-fill" style="width:100%"></div></div>`;
+  } else {
+    face.innerHTML=`<div class="small muted">Step ${TIMER.idx+1} of ${TIMER.phases.length} \u00b7 ${esc(p.name)}${
+        p.tempF?" \u00b7 "+tOut(p.tempF)+" "+tLbl():""}</div>
+      <div class="tclock" style="color:${over?"var(--warn)":"var(--ink)"}">${fmtMS(rem)}</div>
+      <div class="small muted">${over?"over by":"left of"} ${p.mins} min${p.hint?" \u00b7 "+esc(p.hint):""}</div>
+      <div class="tbar"><div class="tbar-fill" style="width:${Math.max(0,Math.min(100,(1-rem/(p.mins*60000||1))*100))}%"></div></div>`;
+  }
+  const rb=document.getElementById("t-ring");
+  if(rb) rb.innerHTML=(TIMER.ring&&!TIMER.done)
+    ? `<button class="btn btn-primary" data-act="t-stop" style="width:100%;margin-bottom:10px">Stop alarm</button>`
+    : "";
+  const pb=document.getElementById("t-play");
+  if(pb){ pb.textContent=TIMER.done?"Finished":(TIMER.running?"Pause":(tElapsed()>0?"Resume":"Start"));
+    pb.disabled=!!TIMER.done; }
+  const nb=document.getElementById("t-next");
+  if(nb){ let lab="Step \u203a";
+    if(!TIMER.done){ const m=tNextMark();
+      lab = m!=null ? (m===0?"Flameout \u203a":Math.round(m/60000)+" min \u203a") : (last?"Finish \u203a":"Step \u203a"); }
+    nb.textContent=lab; nb.disabled=!!TIMER.done; }
+  const vb=document.getElementById("t-prev");
+  if(vb){ let lab="\u2039 Step";
+    if(TIMER.done) lab="\u2039 Back";
+    else { const m=tPrevMark(); if(m!=null) lab="\u2039 "+Math.round(m/60000)+" min"; }
+    vb.textContent=lab; }
   const ad=document.getElementById("t-adds");
   if(ad){
-    if(!p.adds.length) ad.innerHTML=`<div class="small muted">No additions in this step.</div>`;
+    if(TIMER.done) ad.innerHTML=`<div class="small muted">Nothing left on the clock.</div>`;
+    else if(!p.adds.length) ad.innerHTML=`<div class="small muted">No additions in this step.</div>`;
     else ad.innerHTML=p.adds.map(a=>{
       const due=rem<=a.at*60000, done=TIMER.fired.indexOf(TIMER.idx+":"+a.id)>-1;
       return `<div class="addrow${due?" due":""}"><span style="flex:1;min-width:0">${esc(a.what)}</span>
@@ -4246,7 +4440,7 @@ function paintTimer(){
   }
   const sc=document.getElementById("t-sched");
   if(sc) sc.innerHTML=TIMER.phases.map((x,i)=>
-    `<div class="addrow${i===TIMER.idx?" due":""}" style="opacity:${i<TIMER.idx?0.5:1}">
+    `<div class="addrow${(!TIMER.done&&i===TIMER.idx)?" due":""}" style="opacity:${(TIMER.done||i<TIMER.idx)?0.5:1}">
       <span style="flex:1;min-width:0">${esc(x.name)}</span>
       <span class="muted">${x.mins} min${x.tempF?" \u00b7 "+tOut(x.tempF)+" "+tLbl():""}</span></div>`).join("");
 }
@@ -4255,20 +4449,84 @@ function tick(){
   const p=tPhase(), rem=tRemain();
   (p.adds||[]).forEach(a=>{
     const key=TIMER.idx+":"+a.id;
-    if(rem<=a.at*60000 && TIMER.fired.indexOf(key)<0){ TIMER.fired.push(key); saveTimer(); beep(2); }
+    if(rem<=a.at*60000 && TIMER.fired.indexOf(key)<0){ TIMER.fired.push(key); saveTimer(); alarm(); }
   });
   const endKey=TIMER.idx+":end";
-  if(rem<=0 && TIMER.fired.indexOf(endKey)<0){ TIMER.fired.push(endKey); saveTimer(); beep(3); }
+  if(rem<=0 && TIMER.fired.indexOf(endKey)<0){ TIMER.fired.push(endKey); saveTimer(); alarm(); }
   paintTimer();
   const dc=document.getElementById("d-clock"); if(dc) dc.textContent=fmtMS(tRemain());
 }
 setInterval(tick,500);
+/* Inside a phase that carries additions -- in practice the boil -- the useful stops
+   are the additions themselves and then flameout, not just the end of the phase.
+   tMarks lists them as milliseconds remaining, latest first. */
+function tMarks(){
+  const p=tPhase(); if(!p||!(p.adds||[]).length) return [];
+  const seen={}, out=[];
+  p.adds.forEach(a=>{ const ms=Math.max(0,Math.min(p.mins,num(a.at)))*60000;
+    if(!seen[ms]){ seen[ms]=1; out.push(ms); } });
+  if(p.kind==="boil"&&!seen[0]) out.push(0);
+  return out.sort((x,y)=>y-x);
+}
+const TMARK_EPS=1000;
+function tNextMark(){ const rem=tRemain(), m=tMarks().filter(x=>x<rem-TMARK_EPS); return m.length?m[0]:null; }
+function tPrevMark(){ const rem=tRemain(), m=tMarks().filter(x=>x>rem+TMARK_EPS); return m.length?m[m.length-1]:null; }
+/* Fast-forward (or rewind) the clock within the current phase. */
+function tSeek(ms){
+  const p=tPhase(); if(!TIMER||!p) return;
+  alarmHush(); TIMER.ring=null;
+  const full=p.mins*60000;
+  ms=Math.max(0,Math.min(full,ms));
+  TIMER.acc=Math.max(0,full-ms);
+  TIMER.startedAt=Date.now();
+  /* Anything still ahead of the new position should be able to alarm again. */
+  (p.adds||[]).forEach(a=>{ const k=TIMER.idx+":"+a.id, j=TIMER.fired.indexOf(k);
+    if(j>-1&&ms>Math.max(0,Math.min(p.mins,num(a.at)))*60000+TMARK_EPS) TIMER.fired.splice(j,1); });
+  const ek=TIMER.idx+":end", je=TIMER.fired.indexOf(ek);
+  if(je>-1&&ms>TMARK_EPS) TIMER.fired.splice(je,1);
+  saveTimer(); pokeNotifs(); paintTimer();
+}
+/* Leaving the finished state puts the clock back where the run ended -- at the close
+   of the last phase -- paused, so an accidental Finish costs nothing. Restarting that
+   phase from the top would silently add its whole length back. */
+function tUndone(){
+  if(!TIMER||!TIMER.done) return;
+  const p=tPhase();
+  TIMER.done=false; TIMER.running=false;
+  TIMER.acc=p?p.mins*60000:0; TIMER.startedAt=Date.now();
+  keepAwake(false); saveTimer(); pokeNotifs(); paintTimer();
+}
 function tGoto(i){
   if(!TIMER) return;
+  alarmHush(); TIMER.ring=null;
+  if(i>=TIMER.phases.length){
+    /* Stepping off the end finishes the run rather than sticking on the last phase. */
+    TIMER.idx=TIMER.phases.length-1;
+    TIMER.done=true; TIMER.running=false; TIMER.acc=0;
+    keepAwake(false); saveTimer(); pokeNotifs(); paintTimer(); return;
+  }
+  TIMER.done=false;
   TIMER.idx=Math.max(0,Math.min(TIMER.phases.length-1,i));
   TIMER.acc=0; TIMER.startedAt=Date.now();
-  saveTimer(); paintTimer();
+  saveTimer(); pokeNotifs(); paintTimer();
 }
+/* Reopening a brew day must find it where it was left, so the Brew day button
+   resumes a run for this recipe instead of rebuilding it from zero. */
+function openTimer(src,id,r){
+  if(TIMER&&TIMER.src===src&&TIMER.id===id){
+    nav(()=>{S.timerOpen=true;});
+    if(TIMER.running) keepAwake(true);
+    return;
+  }
+  if(TIMER){
+    confirmBox("Start a new brew day",
+      "\u201c"+TIMER.title+"\u201d is still on the clock. Starting this one discards that timer and its ticked-off additions.",
+      "Start new", ()=>startTimer(src,id,r));
+    return;
+  }
+  startTimer(src,id,r);
+}
+const timerLabel=id=>(TIMER&&TIMER.id===id)?(TIMER.done?"Brew day \u2713":"Resume brew day"):"Brew day";
 
 /* ========================= events ========================= */
 document.getElementById("tabs").addEventListener("click",e=>{
@@ -4325,6 +4583,9 @@ document.getElementById("drawer").addEventListener("click",e=>{
   if(b.dataset.act==="d-update"){ forceUpdate(); return; }
   if(b.dataset.th){ S.settings.theme=b.dataset.th; save("settings"); paintChrome(); return; }
   if(b.dataset.u2){ S.settings.units=b.dataset.u2; save("settings"); menu(false); render(); return; }
+  /* Tapping a tone auditions it, so the drawer stays open while you pick. */
+  if(b.dataset.alarm){ S.settings.alarmSound=b.dataset.alarm; save("settings");
+    playTone(b.dataset.alarm); NOTIF_OK=false; notifReady().then(pokeNotifs); paintChrome(); return; }
   if(b.dataset.act==="d-timer"&&TIMER){ menu(false); nav(()=>{
     S.tab=TIMER.src==="batches"?"batches":"recipes";
     if(TIMER.src==="batches") S.openBatch=TIMER.id; else S.openRecipe=TIMER.id;
@@ -4523,7 +4784,7 @@ function appClick(e){
     addToStock(cat,name,num(qty),u); flash(`${name} added to stock.`); render(); return; }
   if(t.dataset.addi){S.inventory.push({id:uid(),cat:t.dataset.addi,name:"",qty:0,
     unit:t.dataset.addi==="Hop"?hLbl():t.dataset.addi==="Yeast"?"pkg":wLbl(),notes:""});save("inventory");render();return;}
-  if(t.dataset.tick&&TIMER){ const k=TIMER.idx+":"+t.dataset.tick, i=TIMER.fired.indexOf(k);
+  if(t.dataset.tick&&TIMER){ alarmStop(); const k=TIMER.idx+":"+t.dataset.tick, i=TIMER.fired.indexOf(k);
     if(i>-1) TIMER.fired.splice(i,1); else TIMER.fired.push(k);
     saveTimer(); paintTimer(); return; }
   if(t.dataset.goto){ nav(()=>{S.tab="batches"; S.openBatch=t.dataset.goto;}); return; }
@@ -4613,17 +4874,22 @@ function appClick(e){
     const p=tPhase();
     logToBatch(tb,txt,p.name+", "+fmtMS(tRemain())+" left");
     inp.value=""; save("batches"); flash("Logged to the session and the notes."); }
-  else if(a==="timer"&&r){ startTimer(activeKey(), S.tab==="batches"?b.id:base.id, r); }
-  else if(a==="t-close"){ nav(()=>{S.timerOpen=false; keepAwake(false);}); }
+  else if(a==="timer"&&r){ openTimer(activeKey(), S.tab==="batches"?b.id:base.id, r); }
+  else if(a==="t-close"){ alarmStop(); nav(()=>{S.timerOpen=false; keepAwake(false);}); }
   else if(a==="t-play"&&TIMER){
+    alarmHush(); TIMER.ring=null;
     if(TIMER.running){ TIMER.acc=tElapsed(); TIMER.running=false; keepAwake(false); }
     else { TIMER.startedAt=Date.now(); TIMER.running=true; beep(1); keepAwake(true); }
-    saveTimer(); paintTimer(); }
-  else if(a==="t-next"&&TIMER){ tGoto(TIMER.idx+1); }
-  else if(a==="t-prev"&&TIMER){ tGoto(TIMER.idx-1); }
-  else if(a==="t-plus"&&TIMER){ TIMER.phases[TIMER.idx].mins+=1; saveTimer(); paintTimer(); }
+    saveTimer(); pokeNotifs(); paintTimer(); }
+  else if(a==="t-stop"&&TIMER){ alarmStop(); }
+  else if(a==="t-next"&&TIMER&&!TIMER.done){ const m=tNextMark();
+    if(m!=null) tSeek(m); else tGoto(TIMER.idx+1); }
+  else if(a==="t-prev"&&TIMER){
+    if(TIMER.done){ tUndone(); }
+    else { const m=tPrevMark(); if(m!=null) tSeek(m); else tGoto(TIMER.idx-1); } }
+  else if(a==="t-plus"&&TIMER){ TIMER.phases[TIMER.idx].mins+=1; saveTimer(); pokeNotifs(); paintTimer(); }
   else if(a==="t-reset"&&TIMER){ confirmBox("Clear brew day","The running timer and its ticked-off additions are discarded. Your batch and its log are untouched.","Clear",
-      ()=>{ TIMER=null; saveTimer(); keepAwake(false); nav(()=>{S.timerOpen=false;}); }); }
+      ()=>{ alarmHush(); TIMER=null; saveTimer(); keepAwake(false); clearNotifs(); nav(()=>{S.timerOpen=false;}); }); }
   else if(a==="sync-in"){ const box=document.getElementById("cidbox"), tb=document.getElementById("tenbox");
     S.sync=S.sync||{}; S.sync.clientId=(box&&box.value||"").trim();
     S.sync.tenant=(tb&&tb.value||"common").trim()||"common";
@@ -4857,6 +5123,7 @@ if(!Object.keys(BASE).length) rebase();
 loadTimer();
 if(!S.settings||!S.settings.units) S.settings={units:"us",theme:"dark"};
 if(!S.settings.theme) S.settings.theme="dark";
+if(!S.settings.alarmSound) S.settings.alarmSound=ALARM_DEFAULT;
 paintTheme();
 S.recipes=(S.recipes||[]).map(migrate);
 S.batches=(S.batches||[]).map(migrateBatch);
