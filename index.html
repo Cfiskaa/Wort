@@ -689,10 +689,10 @@ function calc(r){
 }
 
 /* ========================= state & storage ========================= */
-let S={tab:"recipes",recipes:[],batches:[],inventory:[],equipProfiles:[],mashProfiles:[],tombs:{},sync:{provider:"none",clientId:"",lastAt:0,status:""},
+let S={tab:"recipes",recipes:[],batches:[],inventory:[],equipProfiles:[],mashProfiles:[],brewday:[],tombs:{},sync:{provider:"none",clientId:"",lastAt:0,status:""},
   compare:false,cmpMode:false,cmpSel:[],
   settings:{units:"us",theme:"dark"},openRecipe:null,openBatch:null};
-const LS="wort:v2:", KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","settings","tombs","sync"];
+const LS="wort:v2:", KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","brewday","settings","tombs","sync"];
 let DB=null,UIDKEY=null,syncNote="Saved on this device.";
 const docPath=k=>"data/users/"+UIDKEY+"/"+k;
 function loadLocal(){
@@ -1072,6 +1072,9 @@ function paintChrome(){
         `<button class="dlink" type="button" data-alarm="${k}" aria-current="${alarmName()===k}">${
           ALARM_TONES[k].label}</button>`).join("")
     + (wortAlarm()?`<div class="small muted" style="padding:6px 14px 2px">Locked-screen alarms use your phone's alarm tone \u2014 change it in Settings \u203a Apps \u203a Wort \u203a Notifications.</div>`:"")
+    + `<hr><div class="dsec">THIS DEVICE</div>
+       <div style="padding:4px 14px 10px"><input class="in" id="devname" placeholder="e.g. kitchen tablet"
+         value="${esc((S.settings&&S.settings.deviceName)||"")}" style="width:100%"></div>`
     + `<hr><div class="dsec">UNITS</div>
        <button class="dlink" type="button" data-u2="us" aria-current="${S.settings.units==="us"}">US customary</button>
        <button class="dlink" type="button" data-u2="metric" aria-current="${S.settings.units==="metric"}">Metric</button>`;
@@ -3608,8 +3611,21 @@ function doScale(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.26.6";
-const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles"];
+const APP_VERSION="3.27.0";
+const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","brewday"];
+/* Which device is driving. Generated once and deliberately NOT synced -- it is the one
+   thing that has to differ between two installs sharing a file. */
+const DEVKEY=LS+"device";
+function deviceId(){
+  let d=null; try{ d=localStorage.getItem(DEVKEY); }catch(e){}
+  if(!d){ d="d"+Math.random().toString(36).slice(2,10);
+    try{ localStorage.setItem(DEVKEY,d); }catch(e){} }
+  return d;
+}
+function deviceName(){
+  const n=(S.settings&&S.settings.deviceName)||"";
+  return n.trim()||"another device";
+}
 
 /* A record is compared ignoring _u, with keys in a fixed order, so a trip through
    JSON and back is not mistaken for a change. */
@@ -3724,6 +3740,21 @@ function mergeList(key,local,remote,tombs){
   });
   return out;
 }
+/* After a merge the shared record may be newer than what this device holds: the other
+   phone stepped, paused, or silenced the alarm. Adopt it. */
+function adoptBrewday(){
+  const rec=(S.brewday||[])[0];
+  if(!rec){ if(TIMER){ alarmHush(); TIMER=null; RUNG={};
+      try{ localStorage.removeItem(TLS); }catch(e){} } return true; }
+  if(TIMER&&num(rec._u)<=num(TIMER._u)) return false;
+  const prevAck=num(TIMER&&TIMER.ackAt);
+  TIMER=JSON.parse(JSON.stringify(rec));
+  try{ localStorage.setItem(TLS,JSON.stringify(TIMER)); }catch(e){}
+  if(num(TIMER.ackAt)>prevAck) alarmHush();      /* stopped on the other device */
+  else if(TIMER.ring&&!RING&&!document.hidden) alarmStart();
+  if(TIMER.done||!TIMER.running) alarmHush();
+  return true;
+}
 function mergeDoc(remote){
   const rt=(remote&&remote.tombs)||{}, out={changed:false};
   S.tombs=S.tombs||{};
@@ -3735,6 +3766,7 @@ function mergeDoc(remote){
     S[k]=merged; S.tombs[k]=t;
     if(before!==stable(merged)) out.changed=true;
   });
+  if(adoptBrewday()) out.changed=true;
   return out;
 }
 function syncDoc(){
@@ -4148,8 +4180,25 @@ function paintSession(){
    from wall-clock stamps, so a sleeping phone or a reloaded page stays honest. */
 let TIMER=null, TWAKE=null;
 const TLS="wort:v2:timer";
-function loadTimer(){ try{const r=localStorage.getItem(TLS); if(r) TIMER=JSON.parse(r);}catch(e){} }
-function saveTimer(){ try{ TIMER?localStorage.setItem(TLS,JSON.stringify(TIMER)):localStorage.removeItem(TLS); }catch(e){} }
+function loadTimer(){
+  try{const r=localStorage.getItem(TLS); if(r) TIMER=JSON.parse(r);}catch(e){}
+  /* A brew day started on the other device arrives through sync, not through
+     localStorage, so prefer whichever record is newer. */
+  const rec=(S.brewday||[])[0];
+  if(rec&&(!TIMER||num(rec._u)>num(TIMER._u))) TIMER=JSON.parse(JSON.stringify(rec));
+}
+/* The clock is never streamed. startedAt is an absolute timestamp, so the other device
+   derives the same countdown from the same arithmetic -- only the handful of moments
+   that actually change state are written, roughly fifteen across a brew day. */
+function saveTimer(){
+  try{ TIMER?localStorage.setItem(TLS,JSON.stringify(TIMER)):localStorage.removeItem(TLS); }catch(e){}
+  try{
+    if(TIMER){ if(!TIMER.id) TIMER.id="bd"; S.brewday=[TIMER]; }
+    else S.brewday=[];
+    save("brewday");
+  }catch(e){}
+}
+const iOwn=()=>!!TIMER&&(!TIMER.owner||TIMER.owner===deviceId());
 function buildPhases(r){
   const eq=r.equipment||EQ_DEFAULT(), m=r.mash||MASH_DEFAULT(), out=[];
   const c=calc(r);
@@ -4182,7 +4231,9 @@ function buildPhases(r){
 }
 function startTimer(src,id,r){
   alarmHush();
-  TIMER={src,id,title:r.name,phases:buildPhases(r),idx:0,startedAt:0,acc:0,running:false,fired:[],done:false,ring:null};
+  RUNG={};
+  TIMER={id:"bd",owner:deviceId(),ownerName:deviceName(),src,ref:id,title:r.name,phases:buildPhases(r),
+         idx:0,startedAt:0,acc:0,running:false,fired:[],done:false,ring:null};
   if(!TIMER.phases.length){ TIMER=null; flash("This recipe has no timed steps yet."); return; }
   saveTimer(); notifReady(); nav(()=>{S.timerOpen=true;});
 }
@@ -4242,9 +4293,12 @@ function alarmStart(){
   RING=setInterval(fire,ALARM_GAP);
 }
 function alarmHush(){ if(RING){ clearInterval(RING); RING=null; } }
+/* Stopping is the one thing a read-only device may write, because silencing here has
+   to silence there too. */
 function alarmStop(){
+  const was=!!RING;
   alarmHush();
-  if(TIMER&&TIMER.ring){ TIMER.ring=null; saveTimer(); }
+  if(TIMER&&(TIMER.ring||was)){ TIMER.ring=null; TIMER.ackAt=Date.now(); saveTimer(); }
   paintTimer();
 }
 /* While the app is on screen the ringer owns the alarm; the moment it goes to the
@@ -4253,6 +4307,17 @@ function alarmStop(){
 function alarm(){
   if(!TIMER) return;
   TIMER.ring=1; saveTimer();
+  if(!document.hidden) alarmStart();
+}
+/* Alerts this device has already sounded. Local only. A read-only device rings off its
+   own arithmetic so both phones go at the same moment rather than a sync apart, and it
+   must touch nothing in the shared record to do it -- not the fired list, not the ring
+   flag, or its next stamp would outrank the owner's. */
+let RUNG={};
+const RING_FRESH=90000;
+function alarmWatch(key){
+  if(RUNG[key]) return;
+  RUNG[key]=1;
   if(!document.hidden) alarmStart();
 }
 function beep(n){
@@ -4363,6 +4428,13 @@ async function syncNotifs(){
   if(NOTIF_AGAIN){ NOTIF_AGAIN=false; return syncNotifs(); }
 }
 function pokeNotifs(){ try{ syncNotifs(); }catch(e){} }
+/* Named here so the other device's banner can say which one is driving. */
+document.addEventListener("change",e=>{
+  const el=e.target; if(!el||el.id!=="devname") return;
+  S.settings=S.settings||{}; S.settings.deviceName=String(el.value||"").slice(0,40);
+  save("settings");
+  if(TIMER&&iOwn()&&TIMER.ownerName!==deviceName()){ TIMER.ownerName=deviceName(); saveTimer(); }
+});
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden) alarmHush();
   else if(TIMER&&TIMER.ring&&!TIMER.done) alarmStart();
@@ -4377,6 +4449,7 @@ function timerView(){
       <h2 style="margin-left:6px">${esc(TIMER.title)}</h2>
       <button class="btn btn-sm" data-act="t-reset">Reset</button></div>
     <div class="panel-body">
+      <div id="t-owner"></div>
       <div id="t-ring"></div>
       <div id="t-face"></div>
       <div class="inline" style="margin-top:14px">
@@ -4410,8 +4483,16 @@ function paintTimer(){
       <div class="small muted">${over?"over by":"left of"} ${p.mins} min${p.hint?" \u00b7 "+esc(p.hint):""}</div>
       <div class="tbar"><div class="tbar-fill" style="width:${Math.max(0,Math.min(100,(1-rem/(p.mins*60000||1))*100))}%"></div></div>`;
   }
+  const mine=iOwn();
+  const bn=document.getElementById("t-owner");
+  if(bn) bn.innerHTML=mine?"":
+    `<div class="addrow" style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+       <div class="small" style="flex:1">Running on ${esc(TIMER.ownerName||"another device")}. This is a read-only view \u2014 the alarm still sounds here.</div>
+       <button class="btn btn-sm" data-act="t-take">Take over</button></div>`;
+  ["t-play","t-next","t-prev","t-plus","t-reset"].forEach(k=>{
+    const b=document.querySelector('[data-act="'+k+'"]'); if(b) b.style.display=mine?"":"none"; });
   const rb=document.getElementById("t-ring");
-  if(rb) rb.innerHTML=(TIMER.ring&&!TIMER.done)
+  if(rb) rb.innerHTML=((TIMER.ring||RING)&&!TIMER.done)
     ? `<button class="btn btn-primary" data-act="t-stop" style="width:100%;margin-bottom:10px">Stop alarm</button>`
     : "";
   const pb=document.getElementById("t-play");
@@ -4446,17 +4527,33 @@ function paintTimer(){
 }
 function tick(){
   if(!TIMER||!TIMER.running) return;
-  const p=tPhase(), rem=tRemain();
-  (p.adds||[]).forEach(a=>{
-    const key=TIMER.idx+":"+a.id;
-    if(rem<=a.at*60000 && TIMER.fired.indexOf(key)<0){ TIMER.fired.push(key); saveTimer(); alarm(); }
-  });
-  const endKey=TIMER.idx+":end";
-  if(rem<=0 && TIMER.fired.indexOf(endKey)<0){ TIMER.fired.push(endKey); saveTimer(); alarm(); }
+  const p=tPhase(), rem=tRemain(), mine=iOwn();
+  /* The owner records the alert and rings. A read-only device only rings, and only for
+     a boundary crossed in the last RING_FRESH -- otherwise opening the app halfway
+     through a boil would blast through every addition already gone by. */
+  const due=(key,late)=>{
+    if(mine){ if(TIMER.fired.indexOf(key)<0){ TIMER.fired.push(key); saveTimer(); alarm(); } return; }
+    if(late<RING_FRESH) alarmWatch(key);
+  };
+  (p.adds||[]).forEach(a=>{ const at=a.at*60000; if(rem<=at) due(TIMER.idx+":"+a.id, at-rem); });
+  if(rem<=0) due(TIMER.idx+":end", -rem);
   paintTimer();
   const dc=document.getElementById("d-clock"); if(dc) dc.textContent=fmtMS(tRemain());
 }
 setInterval(tick,500);
+/* There is no periodic sync anywhere else in the app -- it runs on boot, on undo, and
+   four seconds after an edit. A device watching someone else's brew day makes no edits,
+   so without this it would sit frozen while looking live. Faster while an alarm is
+   actually ringing, because silencing one device should silence the other quickly. */
+let POLL_AT=0;
+setInterval(()=>{
+  if(!TIMER||!S.timerOpen||TIMER.done) return;
+  if(!ADAPTER||!ADAPTER.signedIn()) return;
+  const gap=TIMER.ring?3000:10000;
+  if(Date.now()-POLL_AT<gap) return;
+  POLL_AT=Date.now();
+  try{ doSync("brewday"); }catch(e){}
+},1000);
 /* Inside a phase that carries additions -- in practice the boil -- the useful stops
    are the additions themselves and then flameout, not just the end of the phase.
    tMarks lists them as milliseconds remaining, latest first. */
@@ -4513,7 +4610,7 @@ function tGoto(i){
 /* Reopening a brew day must find it where it was left, so the Brew day button
    resumes a run for this recipe instead of rebuilding it from zero. */
 function openTimer(src,id,r){
-  if(TIMER&&TIMER.src===src&&TIMER.id===id){
+  if(TIMER&&TIMER.src===src&&TIMER.ref===id){
     nav(()=>{S.timerOpen=true;});
     if(TIMER.running) keepAwake(true);
     return;
@@ -4526,7 +4623,7 @@ function openTimer(src,id,r){
   }
   startTimer(src,id,r);
 }
-const timerLabel=id=>(TIMER&&TIMER.id===id)?(TIMER.done?"Brew day \u2713":"Resume brew day"):"Brew day";
+const timerLabel=id=>(TIMER&&TIMER.ref===id)?(TIMER.done?"Brew day \u2713":"Resume brew day"):"Brew day";
 
 /* ========================= events ========================= */
 document.getElementById("tabs").addEventListener("click",e=>{
@@ -4784,7 +4881,8 @@ function appClick(e){
     addToStock(cat,name,num(qty),u); flash(`${name} added to stock.`); render(); return; }
   if(t.dataset.addi){S.inventory.push({id:uid(),cat:t.dataset.addi,name:"",qty:0,
     unit:t.dataset.addi==="Hop"?hLbl():t.dataset.addi==="Yeast"?"pkg":wLbl(),notes:""});save("inventory");render();return;}
-  if(t.dataset.tick&&TIMER){ alarmStop(); const k=TIMER.idx+":"+t.dataset.tick, i=TIMER.fired.indexOf(k);
+  if(t.dataset.tick&&TIMER){ alarmStop(); if(!iOwn()) return;
+    const k=TIMER.idx+":"+t.dataset.tick, i=TIMER.fired.indexOf(k);
     if(i>-1) TIMER.fired.splice(i,1); else TIMER.fired.push(k);
     saveTimer(); paintTimer(); return; }
   if(t.dataset.goto){ nav(()=>{S.tab="batches"; S.openBatch=t.dataset.goto;}); return; }
@@ -4882,6 +4980,11 @@ function appClick(e){
     else { TIMER.startedAt=Date.now(); TIMER.running=true; beep(1); keepAwake(true); }
     saveTimer(); pokeNotifs(); paintTimer(); }
   else if(a==="t-stop"&&TIMER){ alarmStop(); }
+  else if(a==="t-take"&&TIMER){
+    confirmBox("Take over this brew day",
+      "The clock keeps running from where it is. "+esc(TIMER.ownerName||"The other device")+" drops to a read-only view.",
+      "Take over", ()=>{ TIMER.owner=deviceId(); TIMER.ownerName=deviceName();
+        saveTimer(); paintTimer(); if(ADAPTER&&ADAPTER.signedIn()) doSync("takeover"); }); }
   else if(a==="t-next"&&TIMER&&!TIMER.done){ const m=tNextMark();
     if(m!=null) tSeek(m); else tGoto(TIMER.idx+1); }
   else if(a==="t-prev"&&TIMER){
