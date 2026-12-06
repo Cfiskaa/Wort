@@ -248,8 +248,77 @@ input[type="range"].balrange{width:100%; margin:8px 0 0; height:26px; accent-col
 .tbar-fill{height:100%; background:var(--accent)}
 .addrow{display:flex; gap:10px; align-items:center; padding:6px 9px; border:1px solid var(--line); border-radius:7px; margin-bottom:6px; font-size:14px}
 .addrow.due{border-color:var(--accent); background:var(--accent-soft)}
+.brewbar{display:flex; gap:10px; align-items:center; width:100%; border:0; cursor:pointer;
+  font:inherit; font-size:12.5px; text-align:left; padding:6px 14px;
+  background:var(--accent-soft); color:var(--ink); border-bottom:1px solid var(--line)}
+.brewbar[hidden]{display:none}
+.brewbar .bb-dot{width:7px; height:7px; border-radius:50%; background:var(--accent); flex:none}
+.brewbar .bb-what{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.brewbar .bb-time{font-variant-numeric:tabular-nums; font-weight:600; flex:none}
+.brewbar.bb-ring{background:var(--warn); color:var(--bg)}
+.brewbar.bb-ring .bb-dot{background:var(--bg)}
 .flash{position:fixed; left:50%; transform:translateX(-50%); bottom:calc(18px + env(safe-area-inset-bottom,0px));
   background:var(--ink); color:var(--bg); padding:9px 16px; border-radius:999px; z-index:60; font-size:14px}
+
+/* ---------- 3.28.0: palette effects, list views, theme picker ---------- */
+/* A palette writes the same variables the rules above read, as inline custom
+   properties on :root. Four palettes want a little more than colour and ask for
+   it through data-fx; everything else is pure values and needs nothing here. */
+:root[data-fx="action"] .btn-primary{background:var(--action); border-color:var(--action); color:var(--action-ink)}
+:root[data-fx="action"] .unit-toggle button[aria-pressed="true"]{background:var(--action); color:var(--action-ink)}
+:root[data-fx="action"] .vseg button[aria-pressed="true"]{background:var(--action); color:var(--action-ink)}
+:root[data-fx="section"] .topbar{border-top:3px solid var(--section)}
+:root[data-fx="section"] .tab[aria-current="true"]{border-color:var(--section)}
+:root[data-fx="section"] .dlink[aria-current="true"]{box-shadow:inset 3px 0 0 var(--section)}
+:root[data-fx="section"] .rcard:hover,:root[data-fx="section"] .btn:hover{border-color:var(--section)}
+:root[data-fx="section"] .unit-toggle button[aria-pressed="true"],
+:root[data-fx="section"] .vseg button[aria-pressed="true"]{background:var(--section)}
+:root[data-fx="glow"] .tab[aria-current="true"]{box-shadow:0 0 0 1px var(--glow), 0 0 14px var(--glow)}
+:root[data-fx="glow"] .unit-toggle button[aria-pressed="true"],
+:root[data-fx="glow"] .vseg button[aria-pressed="true"],
+:root[data-fx="glow"] .btn-primary{box-shadow:0 0 12px var(--glow)}
+:root[data-fx="glow"] .dlink[aria-current="true"]{box-shadow:inset 3px 0 0 var(--accent), 0 0 14px var(--glow)}
+:root[data-fx="grad"] .topbar{background:linear-gradient(118deg,var(--grad1),var(--grad2))}
+:root[data-fx="grad"] .tab[aria-current="true"]{background:linear-gradient(118deg,var(--accent),var(--grad2));
+  color:var(--accent-ink); border-color:transparent; font-weight:600}
+:root[data-fx="grad"] .drawer{background:linear-gradient(170deg,var(--grad1),var(--surface) 55%)}
+
+.ctlbar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px}
+.ctlbar .grow{flex:1 1 170px; min-width:0}
+.ctlbar select{width:auto; max-width:48vw; padding:5px 7px; font-size:13px}
+.vseg{display:flex; border:1px solid var(--line-strong); border-radius:7px; overflow:hidden; flex:none}
+.vseg button{background:var(--surface); border:0; color:var(--muted); padding:7px 11px; cursor:pointer;
+  display:flex; align-items:center; min-height:34px}
+.vseg button[aria-pressed="true"]{background:var(--accent); color:var(--accent-ink)}
+.lrow{display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:none;
+  border:0; border-top:1px solid var(--line); padding:9px 2px; color:inherit; cursor:pointer; min-height:48px}
+.lrow:hover{background:var(--surface-2)}
+.lrow[aria-pressed="true"]{background:var(--accent-soft)}
+.lrow .dot{width:9px; height:9px; border-radius:3px; flex:0 0 9px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+.lrow .lname{flex:1; min-width:0}
+.lrow .lname b{display:block; font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.lrow .lname span{display:block; color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.lrow .lnum{text-align:right; flex:none}
+.lrow .lnum b{font-family:"Bricolage Grotesque"; font-weight:700; font-size:14px; letter-spacing:-.02em}
+.lrow .lnum s{display:block; text-decoration:none; font-size:11.5px; color:var(--muted)}
+.lrow .chev{color:var(--muted); flex:none; font-size:17px; line-height:1}
+.lgroup{font-size:11.5px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted);
+  font-weight:600; padding:14px 2px 4px}
+.lgroup:first-child{padding-top:2px}
+
+.palgrid{display:grid; gap:8px; grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); margin:4px 0}
+.palcard{text-align:left; background:var(--surface); border:1px solid var(--line); border-radius:9px;
+  padding:8px; cursor:pointer; color:inherit}
+.palcard[aria-current="true"]{border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent)}
+.palbar{display:flex; height:22px; border-radius:5px; overflow:hidden; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.palbar i{flex:1}
+.palbar i.wide{flex:2}
+.palname{font-size:13px; font-weight:600; margin-top:6px}
+.pallvl{font-size:11px; color:var(--muted)}
+.cerow{display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line)}
+.cerow label{flex:1; font-size:13px; line-height:1.3}
+.cerow code{font-size:11px; color:var(--muted)}
+.cerow input[type=color]{width:46px; height:32px; padding:1px; flex:none; border-radius:6px; cursor:pointer}
 </style>
 </head>
 <body>
@@ -268,6 +337,7 @@ input[type="range"].balrange{width:100%; margin:8px 0 0; height:26px; accent-col
 </header>
 <div class="scrim" id="scrim" hidden></div>
 <nav class="drawer" id="drawer" aria-label="Sections" hidden></nav>
+<button class="brewbar" id="brewbar" type="button" hidden></button>
 <div class="errbar" id="errbar" hidden></div>
 <main id="app"></main>
 <datalist id="dl-ferm"></datalist><datalist id="dl-hop"></datalist><datalist id="dl-yeast"></datalist><datalist id="dl-misc"></datalist>
@@ -691,7 +761,8 @@ function calc(r){
 /* ========================= state & storage ========================= */
 let S={tab:"recipes",recipes:[],batches:[],inventory:[],equipProfiles:[],mashProfiles:[],brewday:[],tombs:{},sync:{provider:"none",clientId:"",lastAt:0,status:""},
   compare:false,cmpMode:false,cmpSel:[],
-  settings:{units:"us",theme:"dark"},openRecipe:null,openBatch:null};
+  settings:{units:"us",theme:"dark",palette:"classic",custom:null,recView:"card",batView:"card"},
+  openRecipe:null,openBatch:null};
 const LS="wort:v2:", KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","brewday","settings","tombs","sync"];
 let DB=null,UIDKEY=null,syncNote="Saved on this device.";
 const docPath=k=>"data/users/"+UIDKEY+"/"+k;
@@ -791,12 +862,69 @@ async function connect(){
   syncNote="Synced to your account.";
   if(got){ S.recipes=(S.recipes||[]).map(migrate); S.batches=(S.batches||[]).map(migrateBatch); render(); } else { KEYS.forEach(save); paintSync(); }
 }
-/* "auto" follows the system; the CSS reads data-theme on the root. */
+/* ========================= palettes =========================
+   The stylesheet at the top of the file remains the single description of what a
+   colour means. A palette only supplies different values for the same variables,
+   written onto :root as inline custom properties, so no rule below needs to know
+   which palette is on. "Classic" is not a special case: it carries the values the
+   stylesheet already had, and the stylesheet stays as the no-JS fallback.
+
+   Palette and mode are separate choices, and every palette carries both sets. That
+   is what makes "Match system" safe — the system moves the mode, never the palette,
+   so a palette picked in daylight is still the palette at night. */
+const THEME_VARS=["bg","surface","surface-2","ink","muted","line","line-strong","accent","accent-ink","accent-soft","band","warn","ok"];
+const THEMES={
+  classic:{name:"Classic",level:0,dark:{"bg":"#0E1419","surface":"#16202A","surface-2":"#1B262E","ink":"#E3EBEF","muted":"#8ba2b0","line":"#26333d","line-strong":"#3a4b57","accent":"#56C4D8","accent-ink":"#06222a","accent-soft":"#0f3540","band":"#1d4a57","warn":"#e09457","ok":"#5fc08c"},light:{"bg":"#e8edec","surface":"#ffffff","surface-2":"#f3f6f6","ink":"#101a20","muted":"#5a6d79","line":"#ccd7dc","line-strong":"#aebdc4","accent":"#0f5a6b","accent-ink":"#ffffff","accent-soft":"#d6e8ec","band":"#bcd8de","warn":"#9c4414","ok":"#1d6b44"}},
+  slate:{name:"Slate Quiet",level:1,dark:{"bg":"#101417","surface":"#191E23","surface-2":"#1F252B","ink":"#E6EAED","muted":"#8D979F","line":"#272E35","line-strong":"#3A434B","accent":"#A9B6C0","accent-ink":"#12171B","accent-soft":"#262D34","band":"#323B43","warn":"#C98A5C","ok":"#7FAE92"},light:{"bg":"#ECEEF0","surface":"#FFFFFF","surface-2":"#F4F6F7","ink":"#12171B","muted":"#5E6A73","line":"#D4DADE","line-strong":"#B2BBC2","accent":"#415059","accent-ink":"#FFFFFF","accent-soft":"#E0E5E8","band":"#C9D1D6","warn":"#8E4B21","ok":"#2A6B4C"}},
+  malt:{name:"Malt",level:2,dark:{"bg":"#14110E","surface":"#1E1A16","surface-2":"#25201B","ink":"#EDE7DF","muted":"#A2968A","line":"#2E2821","line-strong":"#443B31","accent":"#D5A458","accent-ink":"#1B1409","accent-soft":"#33281A","band":"#4A3A22","warn":"#D97A4E","ok":"#86B089"},light:{"bg":"#F1EDE6","surface":"#FFFFFF","surface-2":"#F8F5F0","ink":"#1B1712","muted":"#6B6054","line":"#DED6CA","line-strong":"#BFB4A4","accent":"#8A5A17","accent-ink":"#FFFFFF","accent-soft":"#F0E3CB","band":"#E2CFA8","warn":"#9B4A1C","ok":"#2D6B48"}},
+  wort:{name:"Wort Refined",level:3,dark:{"bg":"#0B1116","surface":"#141E26","surface-2":"#1A2630","ink":"#E6EEF2","muted":"#8CA3B1","line":"#243139","line-strong":"#384A56","accent":"#5CCBDE","accent-ink":"#052229","accent-soft":"#113A46","band":"#1F5260","warn":"#E09457","ok":"#5FC08C"},light:{"bg":"#E7EDEC","surface":"#FFFFFF","surface-2":"#F2F6F6","ink":"#0E1A20","muted":"#546874","line":"#CBD7DC","line-strong":"#A8B9C1","accent":"#0D5567","accent-ink":"#FFFFFF","accent-soft":"#CFE6EB","band":"#B4D5DD","warn":"#9C4414","ok":"#1D6B44"}},
+  copper:{name:"Copper Kettle",level:4,dark:{"bg":"#120F0E","surface":"#1C1817","surface-2":"#241F1D","ink":"#EFE6E0","muted":"#A3938B","line":"#2E2724","line-strong":"#473C36","accent":"#D98455","accent-ink":"#1A0E07","accent-soft":"#3A241A","band":"#5A3521","warn":"#E0B05C","ok":"#74B08C"},light:{"bg":"#F0EBE7","surface":"#FFFFFF","surface-2":"#F8F4F1","ink":"#1A1412","muted":"#6B5C55","line":"#E0D5CE","line-strong":"#C0B0A7","accent":"#A0471C","accent-ink":"#FFFFFF","accent-soft":"#F6DECD","band":"#EBC6AB","warn":"#8A6011","ok":"#2B6B4A"}},
+  pilsner:{name:"Pilsner",level:5,dark:{"bg":"#0C0E11","surface":"#171A1F","surface-2":"#1E2228","ink":"#F4F7FA","muted":"#98A3AE","line":"#272C33","line-strong":"#3D4650","accent":"#EBC55C","accent-ink":"#15120A","accent-soft":"#35301A","band":"#54491F","warn":"#E8865A","ok":"#64C294"},light:{"bg":"#EFEFEC","surface":"#FFFFFF","surface-2":"#F7F7F4","ink":"#0C0E11","muted":"#5A6168","line":"#D9D9D4","line-strong":"#B5B6AF","accent":"#6E5500","accent-ink":"#FFFFFF","accent-soft":"#F7E9B8","band":"#EEDA92","warn":"#96410F","ok":"#1F6B46"}},
+  hop:{name:"Hop Field",level:6,dark:{"bg":"#0E1310","surface":"#161D18","surface-2":"#1C251E","ink":"#E6EFE7","muted":"#8DA392","line":"#243029","line-strong":"#38493E","accent":"#8FD44F","accent-ink":"#0C1B06","accent-soft":"#1E3A1A","band":"#2E5A24","warn":"#E0A04F","ok":"#5FD1A0"},light:{"bg":"#EAEFE9","surface":"#FFFFFF","surface-2":"#F3F7F2","ink":"#101810","muted":"#55685A","line":"#D2DCD2","line-strong":"#AFBDB0","accent":"#3C6B12","accent-ink":"#FFFFFF","accent-soft":"#DCEFC6","band":"#BFE09B","warn":"#8C5411","ok":"#1C6B50"}},
+  twotone:{name:"Two-Tone",level:7,dark:{"bg":"#0B1116","surface":"#141E26","surface-2":"#1A2630","ink":"#E6EEF2","muted":"#8CA3B1","line":"#243139","line-strong":"#384A56","accent":"#54C8DC","accent-ink":"#042028","accent-soft":"#103B48","band":"#1F5260","warn":"#F0A14B","ok":"#5FC08C"},light:{"bg":"#E7EDEC","surface":"#FFFFFF","surface-2":"#F2F6F6","ink":"#0E1A20","muted":"#546874","line":"#CBD7DC","line-strong":"#A8B9C1","accent":"#0D5567","accent-ink":"#FFFFFF","accent-soft":"#CFE6EB","band":"#B4D5DD","warn":"#9A5405","ok":"#1D6B44"},fx:"action",action:["#F0A14B","#1E1403"]},
+  sections:{name:"Section Hues",level:8,dark:{"bg":"#0C1116","surface":"#151D25","surface-2":"#1B252E","ink":"#E6EEF2","muted":"#8CA3B1","line":"#243139","line-strong":"#384A56","accent":"#58C6D9","accent-ink":"#052229","accent-soft":"#113A46","band":"#1F5260","warn":"#E09457","ok":"#5FC08C"},light:{"bg":"#E8EDEC","surface":"#FFFFFF","surface-2":"#F2F6F6","ink":"#0E1A20","muted":"#546874","line":"#CBD7DC","line-strong":"#A8B9C1","accent":"#0D5567","accent-ink":"#FFFFFF","accent-soft":"#CFE6EB","band":"#B4D5DD","warn":"#9C4414","ok":"#1D6B44"},fx:"section",sections:{"recipes": "#58C6D9", "batches": "#E0A04F", "inventory": "#9B8CE0", "profiles": "#5FC08C", "tools": "#E0788C", "sync": "#7FA8D9"}},
+  neon:{name:"Neon Cellar",level:9,dark:{"bg":"#070A0F","surface":"#0F1620","surface-2":"#141D29","ink":"#EAF2F8","muted":"#7F93A6","line":"#1C2735","line-strong":"#2E3E50","accent":"#2BE8F0","accent-ink":"#021418","accent-soft":"#0B3540","band":"#12596A","warn":"#FF9A4D","ok":"#48E6A0"},light:{"bg":"#E9EDF1","surface":"#FFFFFF","surface-2":"#F3F6F9","ink":"#0A1017","muted":"#4F6070","line":"#CCD5DD","line-strong":"#A6B3BF","accent":"#006B7A","accent-ink":"#FFFFFF","accent-soft":"#C9EEF3","band":"#9FDDE6","warn":"#9A4A08","ok":"#116B4C"},fx:"glow"},
+  gradient:{name:"Gradient Chrome",level:10,dark:{"bg":"#0A0D14","surface":"#131A26","surface-2":"#19212F","ink":"#ECF1F8","muted":"#8695AA","line":"#222C3C","line-strong":"#374559","accent":"#6FD3E8","accent-ink":"#051C24","accent-soft":"#15394A","band":"#1E5368","warn":"#F2A05A","ok":"#5CCB95"},light:{"bg":"#EBEEF3","surface":"#FFFFFF","surface-2":"#F4F6FA","ink":"#0A0D14","muted":"#56637A","line":"#D3D9E2","line-strong":"#AEB7C5","accent":"#115C76","accent-ink":"#FFFFFF","accent-soft":"#D3EAF2","band":"#AEDAE6","warn":"#95500F","ok":"#1A6B4E"},fx:"grad",grad:["#1A4C63","#3A2A58"],gradLight:["#D7EAF1","#E4DCF0"]},
+};
+const THEME_ORDER=["classic","slate","malt","wort","copper","pilsner","hop","twotone","sections","neon","gradient"];
+const sysDark=()=>{ try{ return window.matchMedia("(prefers-color-scheme: dark)").matches; }catch(e){ return true; } };
+const themeMode=()=>(S.settings&&S.settings.theme)||"dark";
+const resolvedMode=()=>{ const m=themeMode(); return m==="auto"?(sysDark()?"dark":"light"):m; };
+/* A custom palette that has been deleted must not leave the app with no values. */
+function paletteId(){ const p=(S.settings&&S.settings.palette)||"classic";
+  if(p==="custom") return (S.settings&&S.settings.custom)?"custom":"classic";
+  return THEMES[p]?p:"classic"; }
+function themeOf(id){ if(id==="custom") return (S.settings&&S.settings.custom)||THEMES.classic;
+  return THEMES[id]||THEMES.classic; }
+const setOf=(id,mode)=>{ const t=themeOf(id); return (t&&t[mode||resolvedMode()])||THEMES.classic.dark; };
+const themeName=id=>{ const t=themeOf(id); return (t&&t.name)||"Classic"; };
+/* A glow wants a transparent accent, and eight-digit hex is the cheapest way to
+   one without parsing the colour. Anything that is not a plain hex is left alone. */
+const hexA=(c,a)=>/^#[0-9a-fA-F]{6}$/.test(c||"")?c+a:c;
 function paintTheme(){
-  const t=(S.settings&&S.settings.theme)||"dark";
-  const el=document.documentElement;
-  if(t==="auto") el.removeAttribute("data-theme"); else el.setAttribute("data-theme",t);
+  const el=document.documentElement, mode=themeMode(), resolved=resolvedMode();
+  if(mode==="auto") el.removeAttribute("data-theme"); else el.setAttribute("data-theme",mode);
+  const id=paletteId(), th=themeOf(id), set=th&&th[resolved];
+  THEME_VARS.forEach(v=>{ const x=set&&set[v];
+    if(x) el.style.setProperty("--"+v,x); else el.style.removeProperty("--"+v); });
+  ["action","action-ink","glow","grad1","grad2","section"].forEach(v=>el.style.removeProperty("--"+v));
+  if(th&&th.fx) el.setAttribute("data-fx",th.fx); else el.removeAttribute("data-fx");
+  if(th&&th.action){ el.style.setProperty("--action",th.action[0]);
+    el.style.setProperty("--action-ink",th.action[1]); }
+  if(th&&th.fx==="glow"&&set) el.style.setProperty("--glow",hexA(set.accent,"59"));
+  if(th&&th.grad){ const g=(resolved==="light"&&th.gradLight)?th.gradLight:th.grad;
+    el.style.setProperty("--grad1",g[0]); el.style.setProperty("--grad2",g[1]); }
+  /* Section Hues reads the tab, so this has to run on every render, which it does:
+     paintChrome calls paintTheme and render calls paintChrome. */
+  if(th&&th.sections) el.style.setProperty("--section",th.sections[S.tab]||(set?set.accent:"#56C4D8"));
+  const mt=document.querySelector('meta[name="theme-color"]');
+  if(mt&&set&&set.surface) mt.setAttribute("content",set.surface);
 }
+/* Following the system means following it while the app is open, not only at boot. */
+try{ const mq=window.matchMedia("(prefers-color-scheme: dark)");
+  const onSys=()=>{ if(themeMode()==="auto") paintTheme(); };
+  if(mq.addEventListener) mq.addEventListener("change",onSys); else if(mq.addListener) mq.addListener(onSys);
+}catch(e){}
 /* A stale service worker will happily serve last month's app forever. This throws
    the cache away and reloads, which is the only reliable way back to current. */
 async function forceUpdate(){
@@ -1048,6 +1176,7 @@ function paintNavNow(){ const e=document.getElementById("navnow"); if(e) e.textC
 }
 function paintChrome(){
   paintTheme();
+  paintBrewBar();
   document.getElementById("tabs").innerHTML=TABS.map(([k,l])=>
     `<button class="tab" data-tab="${k}" aria-current="${S.tab===k}">${l}</button>`).join("");
   document.querySelectorAll("#units button").forEach(b=>b.setAttribute("aria-pressed",S.settings.units===b.dataset.u));
@@ -1064,6 +1193,7 @@ function paintChrome(){
        <div class="dlink" style="cursor:default"><span style="flex:1">Wort ${APP_VERSION}</span></div>
        <button class="dlink" type="button" data-act="d-update">Check for update</button>`
     + `<hr><div class="dsec">APPEARANCE</div>
+       <button class="dlink" type="button" data-act="d-theme">Theme<span class="dcount">${esc(themeName(paletteId()))}</span></button>
        <button class="dlink" type="button" data-th="dark" aria-current="${((S.settings.theme)||"dark")==="dark"}">Dark</button>
        <button class="dlink" type="button" data-th="light" aria-current="${S.settings.theme==="light"}">Light</button>
        <button class="dlink" type="button" data-th="auto" aria-current="${S.settings.theme==="auto"}">Match system</button>`
@@ -1083,7 +1213,17 @@ function menu(open){
   const d=document.getElementById("drawer"), sc=document.getElementById("scrim"), b=document.getElementById("burger");
   if(!d) return;
   d.hidden=!open; sc.hidden=!open; b.setAttribute("aria-expanded",open?"true":"false");
-  if(open){ const first=d.querySelector(".dlink"); if(first) first.focus(); }
+  /* An open drawer is a level back can close, so it needs an entry to consume. */
+  if(open){ navTrap(); const first=d.querySelector(".dlink"); if(first) first.focus(); }
+}
+/* Leaving a section forgets where you were inside it. Re-entering lands on the list,
+   not on whatever record happened to be open when you left — a menu is a way out of
+   a record, so coming back through it should not put you straight back in. Unsaved
+   work still asks on the way, which is why this goes through leaveEdit. */
+function gotoTab(k){
+  leaveEdit(()=>nav(()=>{ S.tab=k; S.openRecipe=null; S.openBatch=null; S.timerOpen=false;
+    S.recipeView="read"; S.compare=false; S.cmpMode=false;
+    S.secR=null; S.secB=null; S.secO=null; }));
 }
 function showErr(where,e){
   const el=document.getElementById("errbar"); if(!el) return;
@@ -1122,7 +1262,75 @@ function scrollTop(){
   try{ window.scrollTo(0,0); }catch(e){}
   try{ document.scrollingElement.scrollTop=0; }catch(e){}
 }
-function nav(fn){ if(fn) fn(); render(); scrollTop(); }
+function nav(fn){ const prev=navSnap(); if(fn) fn(); navPush(prev); render(); scrollTop(); }
+
+/* ========================= the OS back button =========================
+   Until 3.28.0 the app never wrote a history entry, so Android's back button went
+   straight past it and closed the app from any screen. It now keeps its own stack
+   of screens and one spare history entry — the trap — which back consumes. Each
+   time the trap is consumed the app unwinds one level and arms a new one, so the
+   browser's history never grows and the app's own stack is the only record.
+
+   Order matters: a dialog is above the drawer, which is above a screen. Section
+   tabs inside a record are deliberately not on the stack — unwinding a record one
+   section tap at a time would make back useless for leaving the record.
+
+   popstate cannot be cancelled, so a dirty record is handled by arming the trap
+   first and asking afterwards: whichever way the question is answered, the history
+   is already in the state it needs to be in. */
+let NAVSTACK=[], NAV_TRAP=false, NAV_RESTORING=false, NAV_EXIT_AT=0;
+const NAV_FIELDS=["tab","openRecipe","openBatch","compare","cmpMode","timerOpen","recipeView","secR","secB","secO"];
+function navSnap(){ const s={}; NAV_FIELDS.forEach(k=>{ s[k]=S[k]; }); return s; }
+const navSame=(a,b)=>!!a&&!!b&&a.tab===b.tab&&a.openRecipe===b.openRecipe&&a.openBatch===b.openBatch
+  &&!!a.compare===!!b.compare&&!!a.cmpMode===!!b.cmpMode&&!!a.timerOpen===!!b.timerOpen
+  &&a.recipeView===b.recipeView;
+function navTrap(){ if(NAV_TRAP) return; try{ history.pushState({wort:1},""); NAV_TRAP=true; }catch(e){} }
+function navPush(prev){
+  if(NAV_RESTORING) return;
+  if(navSame(prev,navSnap())) return;
+  NAVSTACK.push(prev);
+  if(NAVSTACK.length>80) NAVSTACK.shift();
+  navTrap();
+}
+function navApply(s){
+  NAV_RESTORING=true;
+  try{ NAV_FIELDS.forEach(k=>{ S[k]=s[k]; }); render(); scrollTop(); }
+  finally{ NAV_RESTORING=false; }
+}
+/* True when back had somewhere to go. False means the app is at its root. */
+function navBack(){
+  const dlg=document.getElementById("dlg");
+  if(dlg&&dlg.open){ dlg.close(); return true; }
+  const dr=document.getElementById("drawer");
+  if(dr&&!dr.hidden){ menu(false); return true; }
+  if(!NAVSTACK.length) return false;
+  const prev=NAVSTACK[NAVSTACK.length-1];
+  leaveEdit(()=>{ NAVSTACK.pop(); navApply(prev); });
+  return true;
+}
+/* At the root there is nothing left to unwind. Rather than closing on a press that
+   might have been meant for the app, the first one says so and the second leaves —
+   the pattern Android users already know from everything else on the phone. */
+function navExit(){
+  const now=Date.now();
+  if(now-NAV_EXIT_AT<2500){
+    NAV_EXIT_AT=0;
+    try{ const A=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
+      if(A&&A.minimizeApp){ A.minimizeApp(); navTrap(); return; }
+      if(A&&A.exitApp){ A.exitApp(); return; }
+    }catch(e){}
+    /* A browser tab cannot be closed from script. The trap is not re-armed, so the
+       next press leaves the app the way the browser would have anyway. */
+    return;
+  }
+  NAV_EXIT_AT=now; flash("Press back again to leave Wort"); navTrap();
+}
+window.addEventListener("popstate",()=>{
+  NAV_TRAP=false;
+  let handled=false;
+  try{ handled=navBack(); }catch(e){ showErr("going back",e); handled=true; }
+  if(handled){ NAV_EXIT_AT=0; navTrap(); } else navExit();
+});
 /* Changing section is not changing screen, so the page stays where you were reading. */
 function navKeep(fn){
   const y=window.scrollY||window.pageYOffset||0;
@@ -1240,30 +1448,121 @@ function dupeGroups(){
     (by[k]=by[k]||[]).push(b); });
   return Object.values(by).filter(g=>g.length>1);
 }
+/* ========================= card and list views =========================
+   Which view you are in is a setting, because it is a standing preference about
+   how you read a library. The filters are not stored anywhere: a filter still in
+   force a week later, with no memory of setting it, reads as missing records
+   rather than as a filter. They are plain properties of S outside KEYS, so they
+   are never saved, never synced and never tombstoned.
+
+   Both views are built from the same filtered, sorted array. Nothing about the
+   filtering knows which view it is feeding, which is what keeps a card and a row
+   from ever disagreeing about what is in the list. */
+const REC_SORTS=[["new","Newest added"],["old","Oldest added"],["name","Name A\u2013Z"],
+  ["brewed","Most brewed"],["last","Last brewed"],["style","Style"]];
+const BAT_SORTS=[["new","Newest brewed"],["old","Oldest brewed"],["name","Name A\u2013Z"],
+  ["base","Base recipe"],["status","Status"]];
+/* A created stamp is milliseconds; a brew date is a yyyy-mm-dd string. Neither is
+   trusted to be present or sane, because imported records are both. */
+const yearOfMs=ms=>{ const n=num(ms); if(!n) return "";
+  const y=new Date(n).getFullYear(); return (isFinite(y)&&y>1990&&y<2200)?String(y):""; };
+const yearOfDate=s=>{ const m=/^(\d{4})/.exec(String(s||"")); return m?m[1]:""; };
+function uniqSorted(list,f){ const seen={}; list.forEach(x=>{ const v=f(x); if(v) seen[v]=1; });
+  return Object.keys(seen).sort((a,b)=>a.localeCompare(b)); }
+function selCtl(key,label,value,opts,noBlank){
+  return `<select data-flt="${key}" aria-label="${esc(label)}">${
+    noBlank?"":`<option value="">${esc(label)}</option>`}${
+    opts.map(o=>{ const v=Array.isArray(o)?o[0]:o, l=Array.isArray(o)?o[1]:o;
+      return `<option value="${esc(v)}"${String(v)===String(value)?" selected":""}>${esc(l)}</option>`;
+    }).join("")}</select>`;
+}
+function viewToggle(kind,view){
+  const grid=`<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="8" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/><rect x="13" y="13" width="8" height="8" rx="1.6"/></svg>`;
+  const rows=`<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`;
+  const b=(k,label,svg)=>`<button type="button" data-lv="${kind}:${k}" aria-pressed="${view===k}" aria-label="${label}" title="${label}">${svg}</button>`;
+  return `<span class="vseg">${b("card","Card view",grid)}${b("list","List view",rows)}</span>`;
+}
+/* Rows carry their group heading with them so the two views share one array. */
+function grouped(rows,groupOf,draw){
+  if(!groupOf) return rows.map(draw).join("");
+  let last=null, out="";
+  rows.forEach(x=>{ const g=groupOf(x);
+    if(g!==last){ out+=`<div class="lgroup">${esc(g)}</div>`; last=g; }
+    out+=draw(x); });
+  return out;
+}
 function recipeList(){
   const q=normName(S.recQ||"");
   const qid=String(S.recQ||"").trim().toLowerCase();
-  const list=S.recipes.filter(r=>!q||normName(r.name).indexOf(q)>-1||normName(r.style).indexOf(q)>-1
+  const all=S.recipes.filter(r=>!q||normName(r.name).indexOf(q)>-1||normName(r.style).indexOf(q)>-1
     ||(qid.length>=4&&String(r.id).toLowerCase().indexOf(qid)===0)
     ||formerNames(r).some(a=>normName(a).indexOf(q)>-1));
-  const cards=list.slice().sort((a,b)=>b.created-a.created).map(r=>{
-    const c=calc(r), brews=S.batches.filter(b=>b.baseRecipeId===r.id&&!(b.parentBatchId&&S.batches.some(x=>x.id===b.parentBatchId))).length;
+  /* Counted once here rather than inside the comparator, which would walk every
+     batch for every comparison. Parts of a split are reached through their parent,
+     so they are not brews of their own. */
+  const BREWS={};
+  S.batches.forEach(b=>{ if(!b.baseRecipeId) return;
+    if(b.parentBatchId&&S.batches.some(x=>x.id===b.parentBatchId)) return;
+    (BREWS[b.baseRecipeId]=BREWS[b.baseRecipeId]||[]).push(b); });
+  const nBrews=r=>(BREWS[r.id]||[]).length;
+  const lastBrew=r=>(BREWS[r.id]||[]).reduce((a,b)=>{ const d=b.brewDate||""; return d>a?d:a; },"");
+  const years=uniqSorted(all,r=>yearOfMs(r.created)).reverse();
+  const styles=uniqSorted(all,r=>r.style);
+  const list=all.filter(r=>!S.recYear||yearOfMs(r.created)===S.recYear)
+                .filter(r=>!S.recStyle||(r.style||"")===S.recStyle);
+  const sort=S.recSort||"new";
+  const byName=(a,b)=>String(a.name||"").localeCompare(String(b.name||""));
+  const SORTERS={
+    new:(a,b)=>num(b.created)-num(a.created),
+    old:(a,b)=>num(a.created)-num(b.created),
+    name:byName,
+    brewed:(a,b)=>nBrews(b)-nBrews(a)||byName(a,b),
+    last:(a,b)=>String(lastBrew(b)).localeCompare(String(lastBrew(a)))||byName(a,b),
+    style:(a,b)=>String(a.style||"\uffff").localeCompare(String(b.style||"\uffff"))||byName(a,b)};
+  const rows=list.slice().sort(SORTERS[sort]||SORTERS.new);
+  const view=(S.settings&&S.settings.recView)||"card";
+  const filtered=!!(S.recYear||S.recStyle);
+  const groupOf=(sort==="new"||sort==="old")?(r=>yearOfMs(r.created)||"No date")
+    :sort==="style"?(r=>r.style||"No style set")
+    :sort==="last"?(r=>yearOfDate(lastBrew(r))||"Never brewed"):null;
+  const drawCard=r=>{ const c=calc(r), brews=nBrews(r);
     return `<button class="rcard" data-open="${r.id}"><span class="swatch" style="background:${srmSwatch(c.srm)}"></span>
       <span style="flex:1;min-width:0">
       <h3>${esc(r.name)} ${r.locked?`<span class="lockmark">locked</span>`:""}</h3>
-      <div class="meta">${esc(r.style||"No style set")} · ${vOut(c.batch)} ${vLbl()}${brews?` · brewed ${brews}×`:""}</div>
+      <div class="meta">${esc(r.style||"No style set")} \u00b7 ${vOut(c.batch)} ${vLbl()}${brews?` \u00b7 brewed ${brews}\u00d7`:""}</div>
       <div class="nums"><span class="muted">OG <b>${c.og.toFixed(3)}</b></span><span class="muted">ABV <b>${c.abv.toFixed(1)}%</b></span>
-      <span class="muted">IBU <b>${Math.round(c.ibu)}</b></span><span class="muted">SRM <b>${Math.round(c.srm)}</b></span></div></span></button>`;
-  }).join("");
+      <span class="muted">IBU <b>${Math.round(c.ibu)}</b></span><span class="muted">SRM <b>${Math.round(c.srm)}</b></span></div></span></button>`; };
+  const drawRow=r=>{ const c=calc(r), brews=nBrews(r);
+    return `<button class="lrow" data-open="${r.id}">
+      <span class="dot" style="background:${srmSwatch(c.srm)}"></span>
+      <span class="lname"><b>${esc(r.name)}${r.locked?` <span class="lockmark">locked</span>`:""}</b>
+      <span>${esc(r.style||"No style set")}${brews?` \u00b7 brewed ${brews}\u00d7`:""}</span></span>
+      <span class="lnum"><b>${c.og.toFixed(3)}</b><s>${Math.round(c.ibu)} IBU \u00b7 ${c.abv.toFixed(1)}%</s></span>
+      <span class="chev" aria-hidden="true">\u203a</span></button>`; };
+  const cards=view==="list"
+    ? `<div class="lview">${grouped(rows,groupOf,drawRow)}</div>`
+    : `<div class="cardlist">${rows.map(drawCard).join("")}</div>`;
+  const bar=`<div class="ctlbar">
+    ${S.recipes.length?`<input class="grow" type="search" id="rec-q" placeholder="Search ${S.recipes.length} recipes" value="${esc(S.recQ||"")}">`:""}
+    ${selCtl("recSort","Sort",sort,REC_SORTS,true)}
+    ${years.length>1?selCtl("recYear","Any year",S.recYear||"",years):""}
+    ${styles.length>1?selCtl("recStyle","Any style",S.recStyle||"",styles):""}
+    ${viewToggle("rec",view)}
+    ${filtered?`<button class="btn btn-sm" data-act="rec-clear">Clear</button>`:""}
+  </div>`;
   return `<div class="panel"><div class="panel-head"><h2>Base recipes</h2>
     <button class="btn btn-sm" data-act="import">Import BeerXML</button>
     <button class="btn btn-sm" data-act="export-all">Export all</button>
     <button class="btn btn-primary" data-act="new-recipe">New recipe</button></div>
     <div class="panel-body">
-      ${S.recipes.length?`<input type="search" id="rec-q" placeholder="Search ${S.recipes.length} recipes" value="${esc(S.recQ||"")}" style="margin-bottom:12px">`:""}
-      ${S.recipes.length?`<div class="cardlist">${cards}</div>`:
+      ${S.recipes.length?bar:""}
+      ${!S.recipes.length?
       `<div class="empty"><p>No base recipes yet. Start one, or bring your BeerSmith library across with Import BeerXML.</p>
-      <button class="btn btn-primary" data-act="new-recipe">New recipe</button></div>`}
+      <button class="btn btn-primary" data-act="new-recipe">New recipe</button></div>`
+      :rows.length?cards:
+      `<div class="empty"><p>Nothing matches that. ${rows.length===0&&filtered?"Try clearing the filters.":"Try a shorter search."}</p>
+      ${filtered?`<button class="btn" data-act="rec-clear">Clear filters</button>`:""}</div>`}
+      ${rows.length&&rows.length<all.length?`<div class="small muted" style="padding:10px 2px 0">Showing ${rows.length} of ${S.recipes.length}.</div>`:""}
       ${(function(){ const e=S.recipes.filter(isEmptyRecipe);
         return e.length?`<div class="note" style="color:var(--warn);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span style="flex:1;min-width:180px">${e.length} recipe${e.length===1?" has":"s have"} no ingredients or notes \u2014 usually BeerSmith templates that came in with an import.</span>
@@ -2664,21 +2963,66 @@ function batchList(){
   /* Parts of a split are reached through their parent, not as cards of their own —
      unless you are searching, when hiding a match would be unhelpful. */
   const hasParent=b=>b.parentBatchId&&S.batches.some(x=>x.id===b.parentBatchId);
-  const items=S.batches.filter(b=>q||S.cmpMode||!hasParent(b))
-    .filter(b=>!q||normName(b.name).indexOf(q)>-1||normName(b.baseRecipeName).indexOf(q)>-1)
-    .slice().sort((a,b)=>(b.brewDate||"").localeCompare(a.brewDate||"")).map(b=>{
-    const abv=(b.actualOG&&b.actualFG)?((num(b.actualOG)-num(b.actualFG))*131.25).toFixed(1)+"%":"–";
-    const c=b.recipe?calc(b.recipe):null;
+  const all=S.batches.filter(b=>q||S.cmpMode||!hasParent(b))
+    .filter(b=>!q||normName(b.name).indexOf(q)>-1||normName(b.baseRecipeName).indexOf(q)>-1);
+  const styleOf=b=>(b.recipe&&b.recipe.style)||"";
+  const years=uniqSorted(all,b=>yearOfDate(b.brewDate)).reverse();
+  const styles=uniqSorted(all,styleOf);
+  const bases=uniqSorted(all,b=>b.baseRecipeName);
+  const statuses=uniqSorted(all,b=>b.status);
+  const list=all.filter(b=>!S.batYear||yearOfDate(b.brewDate)===S.batYear)
+                .filter(b=>!S.batStyle||styleOf(b)===S.batStyle)
+                .filter(b=>!S.batBase||(b.baseRecipeName||"")===S.batBase)
+                .filter(b=>!S.batStatus||(b.status||"")===S.batStatus);
+  const sort=S.batSort||"new";
+  const byName=(a,b)=>String(a.name||"").localeCompare(String(b.name||""));
+  const byDate=(a,b)=>String(b.brewDate||"").localeCompare(String(a.brewDate||""));
+  const SORTERS={ new:byDate, old:(a,b)=>String(a.brewDate||"").localeCompare(String(b.brewDate||"")),
+    name:byName,
+    base:(a,b)=>String(a.baseRecipeName||"\uffff").localeCompare(String(b.baseRecipeName||"\uffff"))||byDate(a,b),
+    status:(a,b)=>String(a.status||"\uffff").localeCompare(String(b.status||"\uffff"))||byDate(a,b)};
+  const rows=list.slice().sort(SORTERS[sort]||SORTERS.new);
+  const view=(S.settings&&S.settings.batView)||"card";
+  const filtered=!!(S.batYear||S.batStyle||S.batBase||S.batStatus);
+  const groupOf=(sort==="new"||sort==="old")?(b=>yearOfDate(b.brewDate)||"No date")
+    :sort==="base"?(b=>b.baseRecipeName||"No base recipe")
+    :sort==="status"?(b=>b.status||"No status"):null;
+  const abvOf=b=>(b.actualOG&&b.actualFG)?((num(b.actualOG)-num(b.actualFG))*131.25).toFixed(1)+"%":"\u2013";
+  const drawCard=b=>{
+    const abv=abvOf(b), c=b.recipe?calc(b.recipe):null;
     const sel=!!(S.cmpMode&&(S.cmpSel||[]).indexOf(b.id)>-1);
     return `<button class="rcard" ${S.cmpMode?`data-cmpb="${b.id}" aria-pressed="${sel}"`:`data-openb="${b.id}"`}>${
       S.cmpMode?`<span class="cmpbox" aria-hidden="true">${sel?"\u2713":""}</span>`:""}<span class="swatch" style="background:${srmSwatch(c?c.srm:(b.srm||8))}"></span>
       <span style="flex:1;min-width:0"><h3>${esc(b.name)}</h3>
-      <div class="meta">${esc(b.brewDate||"no date")} · <span class="status ${esc(b.status)}">${esc(b.status)}</span>${
-        b.parentBatchId?` · ${esc(b.splitLabel||"split")}`:(b.splitInto&&b.splitInto.length?` · split ×${b.splitInto.length}`:"")}${
-        b.baseRecipeName?` · from ${esc(b.baseRecipeName)}`:""}</div>
-      <div class="nums"><span class="muted">OG <b>${b.actualOG||"–"}</b></span><span class="muted">FG <b>${b.actualFG||"–"}</b></span>
-      <span class="muted">ABV <b>${abv}</b></span><span class="muted">${(b.readings||[]).length} readings</span></div></span></button>`;
-  }).join("");
+      <div class="meta">${esc(b.brewDate||"no date")} \u00b7 <span class="status ${esc(b.status)}">${esc(b.status)}</span>${
+        b.parentBatchId?` \u00b7 ${esc(b.splitLabel||"split")}`:(b.splitInto&&b.splitInto.length?` \u00b7 split \u00d7${b.splitInto.length}`:"")}${
+        b.baseRecipeName?` \u00b7 from ${esc(b.baseRecipeName)}`:""}</div>
+      <div class="nums"><span class="muted">OG <b>${b.actualOG||"\u2013"}</b></span><span class="muted">FG <b>${b.actualFG||"\u2013"}</b></span>
+      <span class="muted">ABV <b>${abv}</b></span><span class="muted">${(b.readings||[]).length} readings</span></div></span></button>`; };
+  const drawRow=b=>{
+    const abv=abvOf(b), c=b.recipe?calc(b.recipe):null;
+    const sel=!!(S.cmpMode&&(S.cmpSel||[]).indexOf(b.id)>-1);
+    return `<button class="lrow" ${S.cmpMode?`data-cmpb="${b.id}" aria-pressed="${sel}"`:`data-openb="${b.id}"`}>
+      ${S.cmpMode?`<span class="cmpbox" aria-hidden="true">${sel?"\u2713":""}</span>`:""}
+      <span class="dot" style="background:${srmSwatch(c?c.srm:(b.srm||8))}"></span>
+      <span class="lname"><b>${esc(b.name)}</b>
+      <span>${esc(b.brewDate||"no date")} \u00b7 ${esc(b.status||"")}${
+        b.parentBatchId?` \u00b7 ${esc(b.splitLabel||"split")}`:(b.splitInto&&b.splitInto.length?` \u00b7 split \u00d7${b.splitInto.length}`:"")}</span></span>
+      <span class="lnum"><b>${b.actualOG||"\u2013"}</b><s>${abv} \u00b7 ${(b.readings||[]).length} readings</s></span>
+      <span class="chev" aria-hidden="true">${S.cmpMode?"":"\u203a"}</span></button>`; };
+  const items=view==="list"
+    ? `<div class="lview">${grouped(rows,groupOf,drawRow)}</div>`
+    : `<div class="cardlist">${rows.map(drawCard).join("")}</div>`;
+  const bar=`<div class="ctlbar">
+    ${S.batches.length?`<input class="grow" type="search" id="bat-q" placeholder="Search ${S.batches.length} batches" value="${esc(S.batQ||"")}">`:""}
+    ${selCtl("batSort","Sort",sort,BAT_SORTS,true)}
+    ${years.length>1?selCtl("batYear","Any year",S.batYear||"",years):""}
+    ${bases.length>1?selCtl("batBase","Any base recipe",S.batBase||"",bases):""}
+    ${styles.length>1?selCtl("batStyle","Any style",S.batStyle||"",styles):""}
+    ${statuses.length>1?selCtl("batStatus","Any status",S.batStatus||"",statuses):""}
+    ${viewToggle("bat",view)}
+    ${filtered?`<button class="btn btn-sm" data-act="bat-clear">Clear</button>`:""}
+  </div>`;
   const dups=dupeGroups(), dupExtra=dups.reduce((a,g)=>a+g.length-1,0);
   return `<div class="panel"><div class="panel-head"><h2>Batches</h2>
     <button class="btn btn-sm" data-act="import">Import BeerXML</button>
@@ -2687,10 +3031,14 @@ function batchList(){
     ${S.batches.length>1?`<button class="btn btn-sm" data-act="cmp-mode">${S.cmpMode?"Cancel":"Compare"}</button>`:""}
     <button class="btn btn-primary" data-act="new-batch">New batch</button></div>
     <div class="panel-body">
-      ${S.batches.length?`<input type="search" id="bat-q" placeholder="Search ${S.batches.length} batches" value="${esc(S.batQ||"")}" style="margin-bottom:12px">`:""}
-      ${S.batches.length?`<div class="cardlist">${items}</div>`:
+      ${S.batches.length?bar:""}
+      ${!S.batches.length?
       `<div class="empty"><p>No batches logged. Open a base recipe and choose “Brew this”, import one, or start a blank batch.</p>
-      <button class="btn btn-primary" data-act="new-batch">New batch</button></div>`}
+      <button class="btn btn-primary" data-act="new-batch">New batch</button></div>`
+      :rows.length?items:
+      `<div class="empty"><p>Nothing matches that.</p>
+      ${filtered?`<button class="btn" data-act="bat-clear">Clear filters</button>`:""}</div>`}
+      ${rows.length&&rows.length<all.length?`<div class="small muted" style="padding:10px 2px 0">Showing ${rows.length} of ${S.batches.length}.</div>`:""}
       ${dupExtra?`<div class="note" style="color:var(--warn);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${dupExtra} duplicate batch${dupExtra===1?"":"es"} across ${dups.length} name${dups.length===1?"":"s"} — usually a backup restored into a copy that had its own ids.</span>
         <button class="btn btn-sm" data-act="dedupe">Merge them</button></div>`:""}
@@ -3391,6 +3739,115 @@ function libMeta(cat,name){
    action silently did nothing. Ask inside the page instead. */
 let CONFIRM=null, PENDING_BACKUP=null;
 let CONFIRM_ALT=null;
+/* ========================= the theme picker =========================
+   Picking applies immediately rather than on OK, because a palette cannot be
+   judged from a swatch the size of a stamp — the app itself is the preview. The
+   dialog therefore has no Cancel at the top level: what you are looking at when
+   you close it is what you keep. The custom editor does have one, because there
+   you are part-way through making something rather than choosing between finished
+   things. */
+let THEME_EDIT=null, THEME_WAS=null, THEME_OPEN=false;
+const CE_LABELS=[["bg","Page behind everything"],["surface","Panels, bars and the menu"],
+  ["surface-2","Inset areas and buttons"],["ink","Text"],["muted","Secondary text"],
+  ["line","Hairlines between rows"],["line-strong","Field and button borders"],
+  ["accent","Accent \u2014 marks the current thing"],["accent-ink","Text on the accent"],
+  ["accent-soft","Accent as a fill"],["band","Style range on a gauge"],
+  ["warn","Out of range, and warnings"],["ok","In range"]];
+const palLevel=t=>{ const n=t&&t.level||0;
+  return !n?"As shipped":n<=3?"Subtle":n<=7?"Balanced":"Showy"; };
+/* The swatch has to show what makes a palette different. Three of them differ in
+   something other than their accent, so for those the bar shows that instead —
+   otherwise Section Hues and Classic would look like the same palette twice. */
+function palBar(set,th){
+  const g=k=>(set&&set[k])||"transparent";
+  if(th&&th.sections) return `<span class="palbar"><i style="background:${g("bg")}"></i>`
+    +Object.keys(th.sections).map(k=>`<i style="background:${th.sections[k]}"></i>`).join("")+`</span>`;
+  if(th&&th.grad){ const gr=th.grad;
+    return `<span class="palbar"><i class="wide" style="background:linear-gradient(100deg,${gr[0]},${gr[1]})"></i>`
+      +`<i style="background:${g("surface")}"></i><i class="wide" style="background:${g("accent")}"></i></span>`; }
+  if(th&&th.action) return `<span class="palbar"><i style="background:${g("bg")}"></i><i class="wide" style="background:${g("surface")}"></i>`
+    +`<i class="wide" style="background:${g("accent")}"></i><i class="wide" style="background:${th.action[0]}"></i></span>`;
+  return `<span class="palbar"><i style="background:${g("bg")}"></i><i class="wide" style="background:${g("surface")}"></i>`
+    +`<i style="background:${g("accent-soft")}"></i><i class="wide" style="background:${g("accent")}"></i>`
+    +`<i style="background:${g("band")}"></i></span>`;
+}
+function themeModeRow(){
+  const t=themeMode();
+  const b=(k,l)=>`<button class="btn btn-sm${t===k?" btn-primary":""}" type="button" data-act="th-mode" data-mode="${k}">${l}</button>`;
+  return `<div class="inline" style="gap:6px;margin:0 0 12px">${b("dark","Dark")}${b("light","Light")}${b("auto","Match system")}</div>`;
+}
+function themeBody(){
+  const cur=paletteId();
+  const ids=THEME_ORDER.concat((S.settings&&S.settings.custom)?["custom"]:[]);
+  return `<h2>Theme</h2>
+    <p class="small muted" style="margin:6px 0 10px">Tap one and the app changes behind this box. Close when it looks right \u2014 there is nothing to confirm.</p>
+    ${themeModeRow()}
+    <div class="palgrid">${ids.map(id=>{ const t=themeOf(id);
+      return `<button class="palcard" type="button" data-pal="${id}" aria-current="${id===cur}">
+        ${palBar(setOf(id),themeOf(id))}
+        <div class="palname">${esc(t.name||id)}</div>
+        <div class="pallvl">${esc(id==="custom"?"Yours":palLevel(t))}</div></button>`; }).join("")}</div>
+    <div class="note" style="margin-top:10px">The theme is kept on this device only. It is not part of the sync document, so two devices can look different without one overwriting the other.</div>
+    <div class="inline" style="margin-top:12px">
+      <button class="btn" type="button" data-act="th-custom">${(S.settings&&S.settings.custom)?"Edit custom\u2026":"Make your own\u2026"}</button>
+      ${(S.settings&&S.settings.custom)?`<button class="btn" type="button" data-act="th-drop">Delete custom</button>`:""}
+      <span style="flex:1"></span>
+      <button class="btn btn-primary fix" type="button" data-act="th-done" style="min-height:44px;padding:0 18px">Done</button>
+    </div>`;
+}
+function customBody(){
+  const m=THEME_EDIT.mode, set=THEME_EDIT[m];
+  const b=(k,l)=>`<button class="btn btn-sm${m===k?" btn-primary":""}" type="button" data-act="ce-mode" data-mode="${k}">${l}</button>`;
+  return `<h2>Your own theme</h2>
+    <p class="small muted" style="margin:6px 0 10px">Started from ${esc(THEME_EDIT.from)}. You are editing the ${m} set and the app has switched to it, so every change shows as you make it. The other set is kept untouched.</p>
+    <div class="inline" style="gap:6px;margin-bottom:6px">${b("dark","Dark set")}${b("light","Light set")}</div>
+    ${CE_LABELS.map(([k,l])=>`<div class="cerow">
+      <input type="color" data-cv="${k}" value="${esc(set[k]||"#000000")}">
+      <label>${esc(l)}<br><code id="cv-${k}">--${k}: ${esc(String(set[k]||"").toUpperCase())}</code></label></div>`).join("")}
+    <div class="inline" style="margin-top:14px">
+      <button class="btn" type="button" data-act="ce-cancel">Cancel</button>
+      <span style="flex:1"></span>
+      <button class="btn btn-primary fix" type="button" data-act="ce-save" style="min-height:44px;padding:0 18px">Keep it</button>
+    </div>`;
+}
+function themeDraw(){
+  document.getElementById("dlg-body").innerHTML=THEME_EDIT?customBody():themeBody();
+}
+function themeDialog(){
+  const dlg=document.getElementById("dlg");
+  THEME_OPEN=true; THEME_EDIT=null; THEME_WAS=null;
+  themeDraw();
+  if(!dlg.open) dlg.showModal();
+  navTrap();
+}
+function themeRestore(){
+  if(!THEME_WAS) return;
+  const w=JSON.parse(THEME_WAS);
+  S.settings.palette=w.palette; S.settings.custom=w.custom; S.settings.theme=w.theme;
+  paintTheme();
+}
+/* Starting a custom theme from whatever is on screen means the first edit is a
+   change to something that already works, not a blank set of thirteen blacks. */
+function themeCustomStart(){
+  const from=paletteId(), t=themeOf(from);
+  /* Taken here rather than when the dialog opened: Cancel means "not this edit",
+     and the palette chosen on the way in is part of what it returns to. */
+  THEME_WAS=JSON.stringify({palette:S.settings.palette||"classic",
+    custom:S.settings.custom||null, theme:S.settings.theme||"dark"});
+  const copy=m=>{ const o={}, s=(t&&t[m])||THEMES.classic[m];
+    THEME_VARS.forEach(v=>{ o[v]=s[v]; }); return o; };
+  THEME_EDIT={name:"Custom",level:0,from:themeName(from),
+    mode:resolvedMode(),dark:copy("dark"),light:copy("light")};
+  S.settings.theme=THEME_EDIT.mode;
+  themeCustomApply();
+  themeDraw();
+}
+function themeCustomApply(){
+  if(!THEME_EDIT) return;
+  S.settings.custom={name:THEME_EDIT.name,level:0,dark:THEME_EDIT.dark,light:THEME_EDIT.light};
+  S.settings.palette="custom";
+  paintTheme();
+}
 function confirmBox(title,message,yesLabel,onYes,opts){
   CONFIRM=onYes; CONFIRM_ALT=(opts&&opts.onAlt)||null;
   const dlg=document.getElementById("dlg");
@@ -3611,7 +4068,7 @@ function doScale(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.27.0";
+const APP_VERSION="3.28.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","brewday"];
 /* Which device is driving. Generated once and deliberately NOT synced -- it is the one
    thing that has to differ between two installs sharing a file. */
@@ -3747,12 +4204,19 @@ function adoptBrewday(){
   if(!rec){ if(TIMER){ alarmHush(); TIMER=null; RUNG={};
       try{ localStorage.removeItem(TLS); }catch(e){} } return true; }
   if(TIMER&&num(rec._u)<=num(TIMER._u)) return false;
-  const prevAck=num(TIMER&&TIMER.ackAt);
+  /* Whole-record last-write-wins would otherwise let the other device's older view
+     of the alarm overwrite a stop made here: it writes again for an unrelated reason,
+     its copy still says ringing, and the alert comes back. Acknowledgements merge by
+     newest rather than riding along with the record. */
+  const myAck=num(TIMER&&TIMER.ackAt), myKey=TIMER&&TIMER.ackKey;
   TIMER=JSON.parse(JSON.stringify(rec));
+  if(myAck>num(TIMER.ackAt)){ TIMER.ackAt=myAck; TIMER.ackKey=myKey;
+    if(TIMER.ring===myKey) TIMER.ring=null; }
   try{ localStorage.setItem(TLS,JSON.stringify(TIMER)); }catch(e){}
-  if(num(TIMER.ackAt)>prevAck) alarmHush();      /* stopped on the other device */
-  else if(TIMER.ring&&!RING&&!document.hidden) alarmStart();
-  if(TIMER.done||!TIMER.running) alarmHush();
+  const settled=!TIMER.ring||TIMER.ring===TIMER.ackKey;
+  if(TIMER.done||!TIMER.running||settled){ alarmHush(); RING_KEY=null; }
+  else if(!rungAlready(TIMER.ring)) alarmStart(TIMER.ring);
+  paintBrewBar();
   return true;
 }
 function mergeDoc(remote){
@@ -4231,11 +4695,42 @@ function buildPhases(r){
 }
 function startTimer(src,id,r){
   alarmHush();
-  RUNG={};
+  RUNG={}; RING_KEY=null;
   TIMER={id:"bd",owner:deviceId(),ownerName:deviceName(),src,ref:id,title:r.name,phases:buildPhases(r),
          idx:0,startedAt:0,acc:0,running:false,fired:[],done:false,ring:null};
   if(!TIMER.phases.length){ TIMER=null; flash("This recipe has no timed steps yet."); return; }
   saveTimer(); notifReady(); nav(()=>{S.timerOpen=true;});
+}
+/* The next thing that actually needs doing: an addition if one is still ahead in this
+   step, otherwise the end of the step itself. */
+function tNextEvent(){
+  if(!TIMER||TIMER.done) return null;
+  const p=tPhase(); if(!p) return null;
+  const rem=tRemain();
+  let best=null;
+  (p.adds||[]).forEach(a=>{
+    const ms=rem-Math.max(0,Math.min(p.mins,num(a.at)))*60000;
+    if(ms>500&&(!best||ms<best.ms)) best={ms,what:a.what};
+  });
+  if(best) return best;
+  return {ms:rem, what:"end of "+p.name, end:true};
+}
+function paintBrewBar(){
+  const el=document.getElementById("brewbar"); if(!el) return;
+  const show=!!TIMER&&!S.timerOpen;
+  el.hidden=!show;
+  if(!show) return;
+  const p=tPhase(), ev=tNextEvent(), ring=!!RING;
+  const mine=iOwn();
+  let what, time;
+  if(TIMER.done){ what=esc(TIMER.title)+" \u2014 brew day finished"; time="\u2713"; }
+  else if(ring){ what=(TIMER.ring&&TIMER.ring.indexOf(":end")<0?"Addition due now":"Step over")+
+      " \u2014 tap to stop"; time="!"; }
+  else if(!TIMER.running){ what=esc(TIMER.title)+" \u2014 "+esc(p?p.name:"")+", paused"; time=fmtMS(tRemain()); }
+  else { what=esc(p?p.name:"")+" \u2014 next: "+esc(ev?ev.what:"\u2014")+(mine?"":" (read-only)");
+         time=ev?fmtMS(ev.ms):fmtMS(tRemain()); }
+  el.className="brewbar"+(ring?" bb-ring":"");
+  el.innerHTML=`<span class="bb-dot"></span><span class="bb-what">${what}</span><span class="bb-time">${time}</span>`;
 }
 const tPhase=()=>TIMER&&TIMER.phases[TIMER.idx];
 function tElapsed(){ if(!TIMER) return 0;
@@ -4280,34 +4775,48 @@ function playTone(name){
    or stepping. It gives up after ALARM_MAX so an alert nobody is there to hear cannot
    run the battery flat. */
 const ALARM_GAP=3000, ALARM_MAX=5*60000;
-let RING=null, RING_FROM=0;
-function alarmStart(){
-  if(!TIMER||RING) return;
+let RING=null, RING_FROM=0, RING_KEY=null;
+/* An alert rings once per device and never again. RUNG is the local record of that,
+   which is what stops a trip back to the timer screen replaying alarms already heard;
+   ackKey is the same fact in the shared record, so it stops the other device too. */
+function rungAlready(key){ return !!RUNG[key]; }
+function alarmStart(key){
+  if(!TIMER||TIMER.done) return;
+  if(key){ if(rungAlready(key)) return; RUNG[key]=1; RING_KEY=key; }
+  if(RING) return;
   RING_FROM=Date.now();
+  /* fire() runs once before the interval is armed, and it may decide to stop straight
+     away -- the alert was settled on the other device while this ran. Arming
+     regardless would hand back a live interval that only quits on its next pass. */
+  let armed=true;
   const fire=()=>{
-    if(!TIMER||!TIMER.ring||TIMER.done){ alarmStop(); return; }
-    if(Date.now()-RING_FROM>ALARM_MAX){ alarmStop(); return; }
+    const settled=RING_KEY&&TIMER&&TIMER.ackKey===RING_KEY;
+    if(!TIMER||TIMER.done||settled||Date.now()-RING_FROM>ALARM_MAX){
+      armed=false; alarmHush(); return;
+    }
     if(!document.hidden) playTone(alarmName());
   };
   fire();
-  RING=setInterval(fire,ALARM_GAP);
+  if(armed&&!RING) RING=setInterval(fire,ALARM_GAP);
 }
 function alarmHush(){ if(RING){ clearInterval(RING); RING=null; } }
 /* Stopping is the one thing a read-only device may write, because silencing here has
-   to silence there too. */
+   to silence there too. The key is recorded, not just a flag, so a record arriving
+   afterwards from the other device cannot resurrect an alert already dealt with. */
 function alarmStop(){
-  const was=!!RING;
+  const k=RING_KEY||(TIMER&&TIMER.ring)||null;
   alarmHush();
-  if(TIMER&&(TIMER.ring||was)){ TIMER.ring=null; TIMER.ackAt=Date.now(); saveTimer(); }
+  if(TIMER&&k){ RUNG[k]=1; TIMER.ackKey=k; TIMER.ackAt=Date.now(); TIMER.ring=null; saveTimer(); }
+  RING_KEY=null;
   paintTimer();
 }
 /* While the app is on screen the ringer owns the alarm; the moment it goes to the
    background the OS takes over with the scheduled alerts. Switching on visibility,
    rather than trying to mute one of the two, is what stops them doubling up. */
-function alarm(){
-  if(!TIMER) return;
-  TIMER.ring=1; saveTimer();
-  if(!document.hidden) alarmStart();
+function alarm(key){
+  if(!TIMER||rungAlready(key)) return;
+  TIMER.ring=key; saveTimer();
+  alarmStart(key);
 }
 /* Alerts this device has already sounded. Local only. A read-only device rings off its
    own arithmetic so both phones go at the same moment rather than a sync apart, and it
@@ -4315,11 +4824,6 @@ function alarm(){
    flag, or its next stamp would outrank the owner's. */
 let RUNG={};
 const RING_FRESH=90000;
-function alarmWatch(key){
-  if(RUNG[key]) return;
-  RUNG[key]=1;
-  if(!document.hidden) alarmStart();
-}
 function beep(n){
   try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)();
     for(let i=0;i<(n||1);i++){ const o=AC.createOscillator(), g=AC.createGain();
@@ -4437,7 +4941,7 @@ document.addEventListener("change",e=>{
 });
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden) alarmHush();
-  else if(TIMER&&TIMER.ring&&!TIMER.done) alarmStart();
+  else if(TIMER&&TIMER.ring&&!TIMER.done&&TIMER.ring!==TIMER.ackKey&&!rungAlready(TIMER.ring)) alarmStart(TIMER.ring);
   pokeNotifs();
 });
 function timerView(){
@@ -4466,6 +4970,7 @@ function timerView(){
     </div></div><div class="syncline" id="syncline"></div>`;
 }
 function paintTimer(){
+  paintBrewBar();
   if(!TIMER||!S.timerOpen) return;
   const face=document.getElementById("t-face"); if(!face) return;
   const p=tPhase(), rem=tRemain(), over=rem<0, last=TIMER.idx>=TIMER.phases.length-1;
@@ -4532,12 +5037,13 @@ function tick(){
      a boundary crossed in the last RING_FRESH -- otherwise opening the app halfway
      through a boil would blast through every addition already gone by. */
   const due=(key,late)=>{
-    if(mine){ if(TIMER.fired.indexOf(key)<0){ TIMER.fired.push(key); saveTimer(); alarm(); } return; }
-    if(late<RING_FRESH) alarmWatch(key);
+    if(rungAlready(key)) return;
+    if(mine){ if(TIMER.fired.indexOf(key)<0){ TIMER.fired.push(key); alarm(key); } return; }
+    if(late<RING_FRESH) alarmStart(key);
   };
   (p.adds||[]).forEach(a=>{ const at=a.at*60000; if(rem<=at) due(TIMER.idx+":"+a.id, at-rem); });
   if(rem<=0) due(TIMER.idx+":end", -rem);
-  paintTimer();
+  paintTimer(); paintBrewBar();
   const dc=document.getElementById("d-clock"); if(dc) dc.textContent=fmtMS(tRemain());
 }
 setInterval(tick,500);
@@ -4627,8 +5133,15 @@ const timerLabel=id=>(TIMER&&TIMER.ref===id)?(TIMER.done?"Brew day \u2713":"Resu
 
 /* ========================= events ========================= */
 document.getElementById("tabs").addEventListener("click",e=>{
-  const b=e.target.closest("[data-tab]"); if(!b) return; nav(()=>{S.tab=b.dataset.tab; S.compare=false; S.cmpMode=false;});});
+  const b=e.target.closest("[data-tab]"); if(!b) return; gotoTab(b.dataset.tab);});
 document.getElementById("errbar").addEventListener("click",function(){ this.hidden=true; });
+/* The bar lives above <main>, outside the delegated handler, so it needs its own.
+   Ringing: one tap silences from wherever you are. Otherwise it opens the brew day. */
+document.getElementById("brewbar").addEventListener("click",()=>{
+  try{ if(!TIMER) return;
+    if(RING) alarmStop(); else nav(()=>{S.timerOpen=true;});
+  }catch(err){ showErr("opening the brew day",err); }
+});
 window.addEventListener("error",ev=>showErr("the page",ev.error||ev.message));
 window.addEventListener("unhandledrejection",ev=>showErr("a background task",ev.reason));
 app.addEventListener("change",e=>{ if(e.target.dataset&&e.target.dataset.solve){ markDirty(); refreshStats(); } });
@@ -4676,8 +5189,9 @@ document.getElementById("scrim").addEventListener("click",()=>menu(false));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") menu(false); });
 document.getElementById("drawer").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b) return;
-  if(b.dataset.tab){ menu(false); nav(()=>{S.tab=b.dataset.tab; S.timerOpen=false; S.recipeView="read"; S.compare=false; S.cmpMode=false;}); return; }
+  if(b.dataset.tab){ menu(false); gotoTab(b.dataset.tab); return; }
   if(b.dataset.act==="d-update"){ forceUpdate(); return; }
+  if(b.dataset.act==="d-theme"){ menu(false); themeDialog(); return; }
   if(b.dataset.th){ S.settings.theme=b.dataset.th; save("settings"); paintChrome(); return; }
   if(b.dataset.u2){ S.settings.units=b.dataset.u2; save("settings"); menu(false); render(); return; }
   /* Tapping a tone auditions it, so the drawer stays open while you pick. */
@@ -4704,6 +5218,17 @@ dlgEl.addEventListener("click",e=>{
   if(t.dataset.subaxis&&SUB_AT){ const ax=t.dataset.subaxis, j=SUB_AT.axes.indexOf(ax);
     if(j>-1) SUB_AT.axes.splice(j,1); else SUB_AT.axes.push(ax); drawSubs(); return; }
   if(t.dataset.substock&&SUB_AT){ SUB_AT.stockOnly=!SUB_AT.stockOnly; drawSubs(); return; }
+  if(t.dataset.pal){ S.settings.palette=t.dataset.pal; paintTheme(); themeDraw(); return; }
+  if(a==="th-mode"){ S.settings.theme=t.dataset.mode; paintTheme(); themeDraw(); return; }
+  if(a==="th-custom"){ themeCustomStart(); return; }
+  if(a==="th-drop"){ S.settings.custom=null;
+    if(S.settings.palette==="custom") S.settings.palette="classic";
+    paintTheme(); themeDraw(); return; }
+  if(a==="th-done"){ dlgEl.close(); return; }
+  if(a==="ce-mode"){ THEME_EDIT.mode=t.dataset.mode; S.settings.theme=t.dataset.mode;
+    paintTheme(); themeDraw(); return; }
+  if(a==="ce-save"){ themeCustomApply(); THEME_EDIT=null; THEME_WAS=null; save("settings"); themeDraw(); return; }
+  if(a==="ce-cancel"){ THEME_EDIT=null; themeRestore(); THEME_WAS=null; themeDraw(); return; }
   if(a==="sub-cancel"){ SUB_AT=null; dlgEl.close(); return; }
   if(a==="pick-cancel"){ PICK_AT=null; dlgEl.close(); return; }
   if(a==="water-help-close"){ dlgEl.close(); return; }
@@ -4747,6 +5272,16 @@ dlgEl.addEventListener("click",e=>{
 });
 dlgEl.addEventListener("input",e=>{
   const el=e.target;
+  /* A colour input fires on every drag of the picker, so only the one swatch's
+     label is rewritten — redrawing the dialog would close the picker under the
+     finger holding it. */
+  if(el.dataset.cv&&THEME_EDIT){
+    const k=el.dataset.cv;
+    THEME_EDIT[THEME_EDIT.mode][k]=el.value;
+    themeCustomApply();
+    const lbl=document.getElementById("cv-"+k);
+    if(lbl) lbl.textContent="--"+k+": "+String(el.value).toUpperCase();
+    return; }
   if(el.id==="pickq"&&PICK_AT){ const v=el.value, pos=el.selectionStart;
     drawPicker(v);
     const q=document.getElementById("pickq");
@@ -4761,7 +5296,12 @@ dlgEl.addEventListener("input",e=>{
   S.splitRows[+i][f]= f==="pct"?num(el.value):el.value;
   if(f==="pct"&&S.splitDraw) S.splitDraw();
 });
-dlgEl.addEventListener("close",()=>{ S.splitRows=null; S.scale=null; S.scaleDraw=null; });
+dlgEl.addEventListener("close",()=>{ S.splitRows=null; S.scale=null; S.scaleDraw=null;
+  /* Closing the theme dialog any way at all — Done, Escape, or the OS back button —
+     keeps what is on screen, which is what was being looked at. The editor's own
+     Cancel is the one path that puts the old values back, and it runs before this. */
+  if(THEME_OPEN){ THEME_OPEN=false; THEME_EDIT=null; THEME_WAS=null; save("settings"); render(); }
+});
 
 const filein=document.getElementById("filein");
 filein.addEventListener("change",async()=>{
@@ -4900,6 +5440,10 @@ function appClick(e){
         S.recipes=S.recipes.filter(x=>ids.indexOf(x.id)<0);
         save("recipes"); flash("Removed "+ids.length+"."); render(); });
   }
+  if(t.dataset.lv){ const[kind,v]=t.dataset.lv.split(":");
+    S.settings[kind==="rec"?"recView":"batView"]=v; save("settings"); render(); return; }
+  if(a==="rec-clear"){ S.recYear=""; S.recStyle=""; render(); return; }
+  if(a==="bat-clear"){ S.batYear=""; S.batStyle=""; S.batBase=""; S.batStatus=""; render(); return; }
   if(a==="new-recipe"){const n=BLANK();S.recipes.push(n);save("recipes");nav(()=>{S.openRecipe=n.id;S.recipeView="edit";});}
   else if(a==="back"){ leaveEdit(()=>nav(()=>{S.openRecipe=null;})); }
   else if(a==="edit-mode"){nav(()=>{S.recipeView="edit";}); beginEdit(); }
@@ -5147,6 +5691,9 @@ app.addEventListener("input",e=>{
     return; }
   if(el.dataset.r&&b){ const[id,f]=el.dataset.r.split(":"); const row=b.readings.find(x=>x.id===id); if(!row) return;
     row[f]=f==="tempF"?(el.value===""?"":tIn(num(el.value))):el.value; save("batches"); drawFermChart(); return; }
+  /* The filter and sort controls are plain state and nothing but the list reads
+     them, so a redraw is the whole handler. */
+  if(el.dataset.flt){ S[el.dataset.flt]=el.value; render(); return; }
   if(el.id==="rec-q"||el.id==="bat-q"){
     const id=el.id, sel=el.selectionStart;
     if(id==="rec-q") S.recQ=el.value; else S.batQ=el.value;
@@ -5226,6 +5773,9 @@ if(!Object.keys(BASE).length) rebase();
 loadTimer();
 if(!S.settings||!S.settings.units) S.settings={units:"us",theme:"dark"};
 if(!S.settings.theme) S.settings.theme="dark";
+if(!S.settings.palette) S.settings.palette="classic";
+if(!S.settings.recView) S.settings.recView="card";
+if(!S.settings.batView) S.settings.batView="card";
 if(!S.settings.alarmSound) S.settings.alarmSound=ALARM_DEFAULT;
 paintTheme();
 S.recipes=(S.recipes||[]).map(migrate);
