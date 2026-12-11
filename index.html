@@ -3590,10 +3590,91 @@ function inventoryView(){
 }
 
 
+/* ---------- water chemistry ---------- */
+/* Source profiles are the water as it reaches the tap, in ppm:
+   [name, calcium, magnesium, sodium, chloride, sulfate, bicarbonate].
+
+   Bellmore is Liberty Utilities' Merrick Operations District, public supply
+   NY2902840, which also covers North Bellmore, Merrick, Wantagh, Seaford and
+   their north halves. The figures are midpoints of the ranges in the 2026
+   report covering 2025. The wells are in the Magothy aquifer — rain through
+   sand, not limestone — so there is next to nothing dissolved in it and it
+   behaves like reverse-osmosis water with a little sodium.
+
+   Alkalinity is the one figure here that should not be trusted as printed.
+   The report samples the raw wells, and caustic soda is added after that to
+   lift the pH, which turns dissolved carbon dioxide into bicarbonate. The
+   bicarbonate at your tap is therefore higher than 32 and moves with whichever
+   wells are running. It is also the figure that decides mash pH. Measure it
+   before building a pale beer on it; a carbonate hardness kit reads in dKH,
+   and one dKH is 21.8 ppm bicarbonate. */
+const WATER_SRC=[
+  ["Bellmore, NY (Merrick district)",3,1,23,10,12,32],
+  ["RO or distilled",0,0,0,0,0,0],
+  ["Custom — type your own",null,null,null,null,null,null]
+];
+
+/* Style targets name sulfate, chloride, magnesium and bicarbonate, and stop
+   there. Calcium is deliberately not a target: gypsum and calcium chloride
+   each carry calcium along with the ion you actually wanted, so by the time
+   the sulfate and chloride are right the calcium has already been decided.
+   Naming it as a fifth target makes a system with no solution and invites the
+   calculator to reach for chalk, which barely dissolves, to close a gap that
+   was never real. Every row below lands between 44 and 103 ppm calcium from a
+   blank water, which is where it should be.
+
+   [name, sulfate, chloride, magnesium, bicarbonate] */
+const WATER_STYLE=[
+  ["Hoppy pale, IPA",200,50,5,0],
+  ["Pale ale, balanced",100,75,5,0],
+  ["Amber, ESB",140,90,10,40],
+  ["American lager, cream ale",55,55,0,0],
+  ["Pilsner, continental",50,50,0,0],
+  ["Helles, malty lager",25,60,0,25],
+  ["Wheat, hefeweizen",50,60,5,20],
+  ["Brown, dunkel",60,90,5,80],
+  ["Stout, porter",55,100,5,120]
+];
+const W_SRC_FIELDS=["w_sca","w_smg","w_sna","w_scl","w_sso4","w_shco3"];
+/* Grams per gallon to ppm, for each salt: [calcium, magnesium, sodium, chloride, sulfate, bicarbonate] */
+const W_SALT={
+  gyp:[61.5,0,0,0,147.4,0], cacl:[72.0,0,0,127.4,0,0], eps:[0,26.1,0,0,103.0,0],
+  nacl:[0,0,103.9,160.3,0,0], soda:[0,0,72.3,0,0,191.0], chalk:[105.7,0,0,0,0,158.4]
+};
+
+/* Loading a source profile writes its figures into the fields, so they stay
+   editable afterwards — the profile is a starting point, not a lock. */
+function waterSource(){
+  const row=WATER_SRC.find(x=>x[0]===tsv("w_src"));
+  if(row&&row[1]!==null) W_SRC_FIELDS.forEach((k,i)=>{ const el=tel(k); if(el) el.value=row[i+1]; });
+  runAllTools();
+}
+/* Hit magnesium with Epsom first, because the sulfate it brings counts against
+   what the gypsum then has to supply. Chloride comes from calcium chloride,
+   the remaining sulfate from gypsum, and alkalinity from baking soda. Nothing
+   here can take an ion away: where the water already holds more than the style
+   wants, the only answer is to cut it with distilled, and the readout says so
+   rather than quietly adding a salt that makes it worse. */
+function waterSuggest(){
+  const sty=WATER_STYLE.find(x=>x[0]===tsv("w_sty"));
+  if(!sty){ flash("Pick a style target first."); return; }
+  const gal=vIn(tv("w_vol"))||1, need=(t,have)=>Math.max(0,t-have);
+  const eps=need(sty[3],tv("w_smg"))*gal/W_SALT.eps[1];
+  const cacl=need(sty[2],tv("w_scl"))*gal/W_SALT.cacl[3];
+  const gyp=Math.max(0,need(sty[1],tv("w_sso4"))-eps*W_SALT.eps[4]/gal)*gal/W_SALT.gyp[4];
+  const soda=need(sty[4],tv("w_shco3"))*gal/W_SALT.soda[5];
+  const set=(k,v)=>{ const el=tel(k); if(el) el.value=rnd(v,1); };
+  set("w_gyp",gyp); set("w_cacl",cacl); set("w_eps",eps); set("w_soda",soda);
+  set("w_nacl",0); set("w_chalk",0);
+  runAllTools();
+}
+
 /* ---------- calculators ---------- */
 function toolsView(){
   const t=(id,title,inner)=>`<div class="panel"><div class="panel-head"><h2>${title}</h2></div><div class="panel-body">${inner}</div></div>`;
   const f=(k,label,val,step)=>`<label class="fld"><span>${label}</span><input type="number" step="${step||"0.001"}" data-t="${k}" value="${val}"></label>`;
+  const s=(k,label,opts)=>`<label class="fld"><span>${label}</span><select data-t="${k}">${
+    opts.map(o=>`<option>${esc(o)}</option>`).join("")}</select></label>`;
   return `<div class="toolgrid">
   ${t("abv","Alcohol from gravity",`<div class="inline">${f("abv_og","OG",1.052)}${f("abv_fg","FG",1.010)}</div><div class="result" id="r-abv"></div>`)}
   ${t("prime","Priming sugar",`<div class="inline">${f("pr_vol","Beer volume ("+vLbl()+")",vOut(5),"0.1")}
@@ -3617,10 +3698,17 @@ function toolsView(){
     ${f("st_r","Thickness ("+(isMetric()?"L/kg":"qt/lb")+")",thickOut(1.33),"0.05")}
     ${f("st_g","Grain temp ("+tLbl()+")",tOut(68),"1")}${f("st_m","Target mash ("+tLbl()+")",tOut(152),"1")}</div>
     <div class="result" id="r-strike"></div>`)}
-  ${t("water","Water salt additions",`<p class="small muted" style="margin:0 0 8px">Grams added to the full ${vLbl()} of brewing water.</p>
-    <div class="inline">${f("w_vol","Water volume ("+vLbl()+")",vOut(7),"0.1")}</div>
-    <div class="inline" style="margin-top:8px">${f("w_gyp","Gypsum",0,"0.1")}${f("w_cacl","Calcium chloride",0,"0.1")}${f("w_eps","Epsom salt",0,"0.1")}</div>
+  ${t("water","Water chemistry",`<p class="small muted" style="margin:0 0 8px">Your source water plus salts, over the full ${vLbl()} that goes into the mash and the boil.</p>
+    <div class="inline">${f("w_vol","Water volume ("+vLbl()+")",vOut(7),"0.1")}
+      ${s("w_src","Source water",WATER_SRC.map(x=>x[0]))}
+      ${s("w_sty","Style target",["— none —"].concat(WATER_STYLE.map(x=>x[0])))}</div>
+    <h3 class="subhead">Source water (ppm)</h3>
+    <div class="inline">${f("w_sca","Calcium",WATER_SRC[0][1],"1")}${f("w_smg","Magnesium",WATER_SRC[0][2],"1")}${f("w_sna","Sodium",WATER_SRC[0][3],"1")}</div>
+    <div class="inline" style="margin-top:8px">${f("w_scl","Chloride",WATER_SRC[0][4],"1")}${f("w_sso4","Sulfate",WATER_SRC[0][5],"1")}${f("w_shco3","Bicarbonate",WATER_SRC[0][6],"1")}</div>
+    <h3 class="subhead">Salts (grams)</h3>
+    <div class="inline">${f("w_gyp","Gypsum",0,"0.1")}${f("w_cacl","Calcium chloride",0,"0.1")}${f("w_eps","Epsom salt",0,"0.1")}</div>
     <div class="inline" style="margin-top:8px">${f("w_nacl","Canning salt",0,"0.1")}${f("w_soda","Baking soda",0,"0.1")}${f("w_chalk","Chalk",0,"0.1")}</div>
+    <button class="btn btn-sm" data-act="w-suggest" style="margin-top:10px">Work out the salts</button>
     <div class="result" id="r-water"></div>`)}
   </div>
   <div class="panel"><div class="panel-body small muted">Gravity uses points-per-pound-per-gallon, bitterness uses Tinseth, colour uses Morey.
@@ -3628,7 +3716,9 @@ function toolsView(){
     trust your own measured results over the arithmetic.</div></div>
   <div class="syncline" id="syncline"></div>`;
 }
-const tv=k=>{const el=document.querySelector(`[data-t="${k}"]`);return el?num(el.value):0;};
+const tel=k=>document.querySelector(`[data-t="${k}"]`);
+const tv=k=>{const el=tel(k);return el?num(el.value):0;};
+const tsv=k=>{const el=tel(k);return el?el.value:"";};
 function runAllTools(){
   const set=(id,html)=>{const e=document.getElementById(id); if(e) e.innerHTML=html;};
   const og=tv("abv_og"),fg=tv("abv_fg");
@@ -3665,16 +3755,34 @@ function runAllTools(){
   const slb=wIn(tv("st_lb")),sr=thickIn(tv("st_r")),sg=tIn(tv("st_g")),sm=tIn(tv("st_m"));
   set("r-strike",`<b>${tOut(sr>0?(0.2/sr)*(sm-sg)+sm:0)} ${tLbl()}</b><div class="small muted">
     ${isMetric()?rnd(slb*sr*U.qtL,1)+" L":rnd(slb*sr/4,2)+" gal"} of strike water for ${rnd(tv("st_lb"),2)} ${wLbl()} of grain</div>`);
-  const wv=vIn(tv("w_vol"))||1, sum={ca:0,mg:0,na:0,cl:0,so4:0,hco3:0};
-  const put=(g,ca,mg,na,cl,so4,hco3)=>{sum.ca+=ca*g;sum.mg+=mg*g;sum.na+=na*g;sum.cl+=cl*g;sum.so4+=so4*g;sum.hco3+=hco3*g;};
-  put(tv("w_gyp"),61.5,0,0,0,147.4,0); put(tv("w_cacl"),72.0,0,0,127.4,0,0); put(tv("w_eps"),0,26.1,0,0,103.0,0);
-  put(tv("w_nacl"),0,0,103.9,160.3,0,0); put(tv("w_soda"),0,0,72.3,0,0,191.0); put(tv("w_chalk"),105.7,0,0,0,0,158.4);
-  Object.keys(sum).forEach(k=>sum[k]/=wv);
-  set("r-water",`<dl class="kv"><dt>Calcium</dt><dd>${sum.ca.toFixed(0)} ppm</dd><dt>Magnesium</dt><dd>${sum.mg.toFixed(0)} ppm</dd>
-    <dt>Sodium</dt><dd>${sum.na.toFixed(0)} ppm</dd><dt>Chloride</dt><dd>${sum.cl.toFixed(0)} ppm</dd>
-    <dt>Sulfate</dt><dd>${sum.so4.toFixed(0)} ppm</dd><dt>Bicarbonate</dt><dd>${sum.hco3.toFixed(0)} ppm</dd>
-    <dt>Sulfate : chloride</dt><dd>${sum.cl>0?(sum.so4/sum.cl).toFixed(2):"—"}</dd></dl>
-    <div class="note">Added ions only — layer your source water report on top. Above 1.5 leans crisp and bitter, below 0.6 leans round and malty.</div>`);
+  const wv=vIn(tv("w_vol"))||1, ION=["ca","mg","na","cl","so4","hco3"];
+  const src={}, add={};
+  W_SRC_FIELDS.forEach((k,i)=>{ src[ION[i]]=tv(k); add[ION[i]]=0; });
+  const put=(g,y)=>ION.forEach((k,i)=>{ add[k]+=y[i]*g; });
+  put(tv("w_gyp"),W_SALT.gyp); put(tv("w_cacl"),W_SALT.cacl); put(tv("w_eps"),W_SALT.eps);
+  put(tv("w_nacl"),W_SALT.nacl); put(tv("w_soda"),W_SALT.soda); put(tv("w_chalk"),W_SALT.chalk);
+  const tot={}; ION.forEach(k=>{ add[k]/=wv; tot[k]=src[k]+add[k]; });
+  /* Residual alkalinity is what the mash actually has to fight: the alkalinity
+     left once calcium and magnesium have pulled their weight against it. The
+     divisors are Kolbach's. Near zero suits a pale beer; a dark grist wants it
+     positive, because roasted malt is acidic enough to overshoot without it. */
+  const ra=tot.hco3*0.8202-(tot.ca/3.5+tot.mg/7);
+  const sty=WATER_STYLE.find(x=>x[0]===tsv("w_sty"));
+  const row=(label,k)=>`<dt>${label}</dt><dd>${tot[k].toFixed(0)} ppm<span class="muted"> · ${
+    src[k].toFixed(0)} from the tap${add[k]>=0.5?" + "+add[k].toFixed(0)+" added":""}</span></dd>`;
+  let notes="";
+  if(sty){
+    const over=[["Sulfate",tot.so4,sty[1]],["Chloride",tot.cl,sty[2]],["Magnesium",tot.mg,sty[3]],["Bicarbonate",tot.hco3,sty[4]]]
+      .filter(x=>x[1]>x[2]+5).map(x=>x[0].toLowerCase());
+    notes+=`<div class="note">${esc(sty[0])} asks for sulfate ${sty[1]}, chloride ${sty[2]}, magnesium ${sty[3]}, bicarbonate ${sty[4]} ppm.${
+      over.length?" Already over on "+over.join(", ")+" — no salt takes an ion back out, so cut the water with distilled or let it ride.":""}</div>`;
+  }
+  if(tot.na>100) notes+=`<div class="note">Sodium ${tot.na.toFixed(0)} ppm. Past about 100 it stops reading as malt and starts reading as salt — if that came from baking soda, pickling lime adds the alkalinity without it.</div>`;
+  if(tot.ca<40) notes+=`<div class="note">Calcium ${tot.ca.toFixed(0)} ppm is below the 40 to 50 that helps the yeast drop clear and the mash settle.</div>`;
+  set("r-water",`<dl class="kv">${row("Calcium","ca")}${row("Magnesium","mg")}${row("Sodium","na")}${row("Chloride","cl")}${row("Sulfate","so4")}${row("Bicarbonate","hco3")}
+    <dt>Sulfate : chloride</dt><dd>${tot.cl>0?(tot.so4/tot.cl).toFixed(2):"—"}</dd>
+    <dt>Residual alkalinity</dt><dd>${ra.toFixed(0)} ppm as CaCO₃</dd></dl>
+    ${notes}<div class="note">Sulfate to chloride above 1.5 leans crisp and bitter, below 0.6 round and malty. Residual alkalinity near zero suits pale beers; a stout can carry 80 to 120.</div>`);
 }
 
 
@@ -4068,7 +4176,7 @@ function doScale(){
    taking the newer of each pair by id, and honouring a tombstone newer than the record
    it refers to. Nothing is overwritten wholesale, so two devices can both have worked
    offline and neither loses anything but the field the other changed later. */
-const APP_VERSION="3.28.0";
+const APP_VERSION="3.29.0";
 const SYNC_KEYS=["recipes","batches","inventory","equipProfiles","mashProfiles","brewday"];
 /* Which device is driving. Generated once and deliberately NOT synced -- it is the one
    thing that has to differ between two installs sharing a file. */
@@ -5184,6 +5292,11 @@ app.addEventListener("change",e=>{
   if(f) f.value=hOut(row.oz);
   save(activeKey()); markDirty(); refreshStats();
 });
+app.addEventListener("change",e=>{
+  const el=e.target;
+  if(!el.dataset||!el.dataset.t||el.tagName!=="SELECT") return;
+  if(el.dataset.t==="w_src") waterSource(); else runAllTools();
+});
 document.getElementById("burger").addEventListener("click",()=>menu(document.getElementById("drawer").hidden));
 document.getElementById("scrim").addEventListener("click",()=>menu(false));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") menu(false); });
@@ -5369,6 +5482,7 @@ function appClick(e){
   if(t.dataset.act==="cmp-go"){ nav(()=>{ S.compare=true; S.cmpMode=false; S.openBatch=null; }); return; }
   if(t.dataset.act==="cmp-close"){ nav(()=>{ S.compare=false; S.cmpMode=true; }); return; }
   if(t.dataset.act==="cmp-done"){ nav(()=>{ S.compare=false; S.cmpMode=false; S.cmpSel=[]; }); return; }
+  if(t.dataset.act==="w-suggest"){ waterSuggest(); return; }
   if(t.dataset.cmpopen){ nav(()=>{ S.compare=false; S.cmpMode=false; S.openBatch=t.dataset.cmpopen; }); return; }
   if(t.dataset.rm&&r){const[k,id]=t.dataset.rm.split(":");const key={f:"fermentables",h:"hops",y:"yeasts"}[k];
     r[key]=r[key].filter(x=>x.id!==id);save(K);
@@ -5726,7 +5840,7 @@ app.addEventListener("input",e=>{
     if(isLocked()) return;
     solveTarget(r,el.dataset.solve,parseFloat(el.value));
     syncTarget(); save(K); markDirtyFast(); patchStats(); return; }
-  if(el.dataset.t){ runAllTools(); return; }
+  if(el.dataset.t){ if(el.dataset.t==="w_src") waterSource(); else runAllTools(); return; }
 });
 
 
